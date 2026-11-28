@@ -9,7 +9,7 @@ export const API_URL = 'https://api.github.com/repos/VaanarGod/ArjunOS'
 export const RELEASES_URL = `${REPO_URL}/releases`
 export const DOCS_URL = `${REPO_URL}/tree/main/docs`
 export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`
-export const DOWNLOAD_URL = `${REPO_URL}/releases/latest/download/ArjunOS-0.1.0.dmg`
+export const DOWNLOAD_URL = `${REPO_URL}/releases/latest/download/ArjunOS-${APP_VERSION}.dmg`
 
 export const techStack = [
   { label: 'macOS 14+', value: 'Native SwiftUI app' },

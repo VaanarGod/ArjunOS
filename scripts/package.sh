@@ -5,7 +5,8 @@
 #   scripts/package.sh --install    -> also copies the app to ~/Applications (no sudo)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-$(tr -d " \n" < "$ROOT/VERSION")}"   # one version for everything; bump with scripts/version.sh
+BUILD_NUMBER="$(IFS=. read -r a b c <<< "$VERSION"; echo $(( a * 10000 + b * 100 + c )))"
 APP_NAME="ArjunOS"
 DIST="$ROOT/dist"
 APP="$DIST/$APP_NAME.app"
@@ -56,7 +57,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>

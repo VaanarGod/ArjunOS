@@ -14,6 +14,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case remoteAccess                         // Odysseus feature: chat from a paired phone
     case cloudModels                          // Odysseus feature: hosted models with your own API key
     case systemPrompt, learnedProfile, whatsapp, execution, subscriptions, wakePhrase   // agent studio (Hermes / Dodaios features)
+    case about                                // version of the app and the bridge
 
     var id: String { rawValue }
 
@@ -25,6 +26,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .memory: "Memory & learning"; case .obsidian: "Obsidian"; case .knowledgeSources: "Knowledge sources"; case .knowledge: "Knowledge"
         case .systemPrompt: "System prompt"; case .learnedProfile: "Learned profile"; case .whatsapp: "WhatsApp"; case .execution: "Where commands run"
         case .subscriptions: "Subscriptions"; case .wakePhrase: "Wake phrase"
+        case .about: "About"
         case .learning: "Learning"; case .remoteAccess: "Remote access"; case .cloudModels: "Cloud models & subscriptions"; case .privacy: "Privacy"; case .downloads: "Downloads"; case .diagnostics: "Diagnostics & system"
         }
     }
@@ -55,6 +57,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .execution: "This Mac, Docker or SSH, and multi-tool scripts."
         case .subscriptions: "Use your Claude or ChatGPT subscription through the Claude Code or Codex app you already signed in to."
         case .wakePhrase: "Say your own wake phrase, then talk hands-free. On-device only."
+        case .about: "Which version of ArjunOS is running."
         }
     }
     var symbol: String {
@@ -65,6 +68,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .memory: "brain"; case .obsidian: "books.vertical.fill"; case .knowledgeSources: "tray.full.fill"; case .knowledge: "books.vertical.fill"
         case .systemPrompt: "text.quote"; case .learnedProfile: "person.text.rectangle"; case .whatsapp: "message.fill"; case .execution: "shippingbox.fill"
         case .subscriptions: "key.horizontal.fill"; case .wakePhrase: "waveform.badge.mic"
+        case .about: "info.circle.fill"
         case .learning: "graduationcap.fill"; case .remoteAccess: "iphone.radiowaves.left.and.right"; case .cloudModels: "cloud.fill"; case .privacy: "lock.fill"; case .downloads: "arrow.down.circle.fill"; case .diagnostics: "stethoscope"
         }
     }
@@ -75,6 +79,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .webSearch: .blue; case .browser: .cyan; case .computer: .orange; case .files: .orange; case .terminal: .green
         case .memory: .purple; case .obsidian: .indigo; case .knowledgeSources: .brown; case .knowledge: .indigo
         case .systemPrompt: .indigo; case .learnedProfile: .teal; case .whatsapp: .green; case .execution: .gray; case .subscriptions: .orange; case .wakePhrase: .pink
+        case .about: .gray
         case .learning: .purple; case .remoteAccess: .teal; case .cloudModels: .indigo; case .privacy: .mint; case .downloads: .blue; case .diagnostics: .red
         }
     }
@@ -84,7 +89,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         ("Assistant", [.profile, .general, .appearance, .floating, .systemPrompt, .wakePhrase]),
         ("Abilities", [.webSearch, .browser, .computer, .files, .terminal]),
         ("Knowledge", [.memory, .knowledge]),
-        ("App", [.cloudModels, .remoteAccess, .whatsapp, .privacy, .downloads, .diagnostics]),
+        ("App", [.cloudModels, .remoteAccess, .whatsapp, .privacy, .downloads, .diagnostics, .about]),
     ]
 
     /// The page that shows this section. Merged pages live as sections of another page:
@@ -148,6 +153,7 @@ struct SettingsView: View {
         case .execution: ExecutionSettingsPage()
         case .subscriptions: SubscriptionsSettingsPage()
         case .wakePhrase: WakePhraseSettingsPage()
+        case .about: AboutSettingsPage()
         }
     }
 }

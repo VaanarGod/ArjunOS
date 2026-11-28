@@ -73,7 +73,7 @@ ArjunOS checks `127.0.0.1:11434` every few seconds, lists the models you have, a
 ### Build the app (.app + .dmg)
 
 ```bash
-scripts/package.sh              # dist/ArjunOS.app and dist/ArjunOS-0.1.0.dmg
+scripts/package.sh              # dist/ArjunOS.app and dist/ArjunOS-<version>.dmg
 scripts/package.sh --open       # ...and launch it
 scripts/package.sh --install    # ...and copy it to ~/Applications
 ```
