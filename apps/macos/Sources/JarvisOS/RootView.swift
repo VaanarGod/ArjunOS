@@ -14,7 +14,14 @@ struct RootView: View {
         return min(maxW, max(minBrowser, total * CGFloat(model.browser.paneFraction)))
     }
 
+    @AppStorage(UIDesign.storageKey) private var design = UIDesign.classic.rawValue     // Settings → Appearance
+
     var body: some View {
+        Group { if UIDesign(rawValue: design) == .dark { DarkRootView() } else { classicBody } }
+            .task { HandsFree.shared.attach(model) }                       // wake phrase: resumes only if you switched it on
+    }
+
+    @ViewBuilder private var classicBody: some View {
         let browser = model.visibleBrowser
         ZStack {
             AmbientBackground(paused: model.windowIdle)
@@ -48,6 +55,9 @@ struct RootView: View {
             }
         }
         .overlay { if model.needsWelcome { WelcomeOverlay().transition(.opacity) } }          // first launch: ask what to call the user
+        .sheet(item: Binding(get: { model.downloads.consentItem }, set: { if $0 == nil { model.downloads.decline() } })) { item in
+            DownloadConsentSheet(item: item)                                                  // every download asks here first
+        }
         .animation(.smooth(duration: 0.25), value: model.needsWelcome)
         .frame(minWidth: browser.isOpen ? 1180 : 1020, minHeight: 680)
         .environment(browser)
@@ -57,17 +67,32 @@ struct RootView: View {
     }
 
     @ViewBuilder private var detail: some View {
-        switch model.selection {
-        case .chat: ChatScreen()
-        case .crew: Screen { CrewView() }
-        case .models: Screen { ModelsView() }
-        case .tools: Screen { McpView() }
-        case .memory: Screen { MemoryView() }
-        case .voice: Screen { NotImplementedView(title: "Voice", detail: "Microphone capture, local speech recognition (whisper.cpp), Piper TTS and the voice loop are not implemented yet. This build never records audio.") }
-        case .tasks: Screen { TasksView() }
-        case .knowledge: Screen { VaultView() }
-        case .system: Screen { SystemView() }
-        case .settings: Screen { SettingsView() }
+        if model.selection == .chat { ChatScreen() } else { Screen { SectionContent(section: model.selection) } }
+    }
+}
+
+/// What every non-chat section shows. Shared by the Classic and Dark designs so both always have the same screens.
+struct SectionContent: View {
+    let section: NavSection
+    var body: some View {
+        switch section {
+        case .chat: EmptyView()                                   // each design draws its own chat
+        case .crew: CrewView()
+        case .agents: AgentsScreen()
+        case .research: WorkspaceToolScreen(section) { ResearchTab() }
+        case .mail: WorkspaceToolScreen(section) { MailTab() }
+        case .calendar: WorkspaceToolScreen(section, showsTitle: false) { CalendarTab() }      // the month title is the header
+        case .notes: WorkspaceToolScreen(section) { NotesTab() }
+        case .documents: WorkspaceToolScreen(section) { DocumentsTab() }
+        case .compare: WorkspaceToolScreen(section) { CompareTab() }
+        case .personas: WorkspaceToolScreen(section) { PersonasTab() }
+        case .cookbook: WorkspaceToolScreen(section) { CookbookTab() }
+        case .models: ModelsView()
+        case .tools: McpView()
+        case .memory: MemoryView()
+        case .voice: VoiceView()
+        case .tasks: TasksView()
+        case .knowledge: KnowledgeTabs()
         }
     }
 }

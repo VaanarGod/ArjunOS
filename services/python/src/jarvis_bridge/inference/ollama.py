@@ -102,6 +102,7 @@ class OllamaProvider:
             body["options"] = options
         if isinstance(opts.get("keep_alive"), (str, int)): body["keep_alive"] = opts["keep_alive"]      # e.g. "30m": the model stays in memory between steps
         if isinstance(opts.get("think"), bool): body["think"] = opts["think"]                              # False: skip hidden reasoning (a thinking model otherwise spends the whole token cap on it)
+        if isinstance(opts.get("tools"), list) and opts["tools"]: body["tools"] = opts["tools"]                # native function calling
         if opts.get("format") == "json" or isinstance(opts.get("format"), dict): body["format"] = opts["format"]      # "json", or a JSON schema the decoder is forced to follow                                         # constrained JSON: fewer wasted tokens, fewer parse failures
         try:
             async with self._c.stream("POST", "/api/chat", json=body) as r:
@@ -124,9 +125,15 @@ class OllamaProvider:
                     if "error" in j:
                         raise ProviderError(ErrorKind.HTTP, str(j["error"]))
                     msg = j.get("message") or {}
+                    calls = None
+                    if isinstance(msg.get("tool_calls"), list):
+                        calls = []
+                        for tc in msg["tool_calls"]:
+                            fn = tc.get("function") if isinstance(tc, dict) else None
+                            if isinstance(fn, dict) and isinstance(fn.get("name"), str): calls.append({"id": str(tc.get("id") or ""), "name": fn["name"], "arguments": fn.get("arguments")})
                     yield ChatChunk(delta=msg.get("content", "") or "", done=bool(j.get("done")),
                                     prompt_tokens=j.get("prompt_eval_count"), completion_tokens=j.get("eval_count"),
-                                    finish_reason=j.get("done_reason"), thinking=bool(msg.get("thinking")))
+                                    finish_reason=j.get("done_reason"), thinking=bool(msg.get("thinking")), tool_calls=calls or None)
         except ProviderError:
             raise
         except Exception as e:
@@ -137,4 +144,27 @@ class OllamaProvider:
         d = {"role": m.role, "content": m.content}
         if m.images_b64:
             d["images"] = list(m.images_b64)
+        if m.tool_calls:
+            d["tool_calls"] = [{"function": {"name": c["name"], "arguments": c.get("arguments") if isinstance(c.get("arguments"), dict) else {}}} for c in m.tool_calls]
+        if m.role == "tool" and m.tool_name:
+            d["tool_name"] = m.tool_name
         return d
+
+    async def model_context(self, model: str) -> int | None:
+        """The model's own context length in tokens (from /api/show), or None when the engine does not say."""
+        try:
+            r = await self._c.post("/api/show", json={"model": model}, timeout=5.0)
+            if r.status_code != 200: return None
+            for k, v in (r.json().get("model_info") or {}).items():
+                if k.endswith(".context_length") and isinstance(v, int) and v > 0: return v
+        except Exception:
+            return None
+        return None
+
+    async def model_capabilities(self, model: str) -> Capabilities:
+        """What one model can do, from a single /api/show. Unknown (all None) when the engine is too old to say."""
+        try:
+            r = await self._c.post("/api/show", json={"model": model}, timeout=5.0)
+            return self._caps_from_show(r.json()) if r.status_code == 200 else Capabilities()
+        except Exception:
+            return Capabilities()

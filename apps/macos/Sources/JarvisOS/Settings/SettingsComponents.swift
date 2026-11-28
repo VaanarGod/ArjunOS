@@ -6,13 +6,48 @@ import AppKit
 
 // MARK: - Page scaffold
 
+private struct SettingsEmbeddedKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// True while a settings page is drawn inside another page (see `SettingsSection.canonical`).
+    var settingsEmbedded: Bool {
+        get { self[SettingsEmbeddedKey.self] }
+        set { self[SettingsEmbeddedKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Draws a settings page as a section of the page around it.
+    func embeddedSettings() -> some View { environment(\.settingsEmbedded, true) }
+}
+
 /// The title block and scrolling container shared by every settings page.
 struct SettingsPageScaffold<Content: View>: View {
     let section: SettingsSection
     private let content: Content
+    @Environment(\.settingsEmbedded) private var embedded
     init(_ section: SettingsSection, @ViewBuilder content: () -> Content) { self.section = section; self.content = content() }
 
     var body: some View {
+        if embedded { embeddedBody } else { pageBody }
+    }
+
+    /// Shown as one section of another page (merged pages): a small heading instead of the big title and its own scroll view.
+    private var embeddedBody: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 10) {
+                SettingsIconTile(symbol: section.symbol, tint: section.tint, size: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(section.title).font(.title3.bold())
+                    Text(section.subtitle).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.top, 14)
+            content
+        }
+        .environment(\.settingsEmbedded, false)
+    }
+
+    private var pageBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 14) {

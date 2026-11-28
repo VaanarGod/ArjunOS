@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import AppKit
 import UniformTypeIdentifiers
+import PDFKit
 import JarvisCore
 
 struct DraftAttachment: Identifiable, Equatable {
@@ -11,19 +12,35 @@ struct DraftAttachment: Identifiable, Equatable {
     var bytes: Int
     var state: State
     var attachment: Attachment?
+    var progress: String? = nil                  // what is happening while it reads ("Reading scanned pages…")
 }
 
 enum NavSection: String, CaseIterable, Identifiable {
-    case chat = "New chat", crew = "Crew", models = "Models", tools = "MCP Servers", memory = "Memory"
-    case voice = "Voice", knowledge = "Knowledge", tasks = "Tasks", system = "System", settings = "Settings"
+    case chat = "New chat", crew = "Crew", agents = "Agents"
+    // Workspace tools, each its own sidebar entry (the old single Workspace tab bar is gone)
+    case research = "Research", mail = "Mail", calendar = "Calendar", notes = "Notes", documents = "Documents"
+    case compare = "Compare", personas = "Personas", cookbook = "Cookbook"
+    case models = "Models", tools = "MCP Servers", memory = "Memory", knowledge = "Knowledge", voice = "Voice", tasks = "Tasks"
+    // Settings is its own window (AppModel.openSettings). Coding lives in Crew (Coding mode). System lives in Settings → Diagnostics & system.
     var id: String { rawValue }
+
+    /// The Workspace tools, in sidebar order.
+    static let workTools: [NavSection] = [.research, .mail, .calendar, .notes, .documents, .compare, .personas, .cookbook]
+
     var symbol: String {
         switch self {
-        case .chat: "square.and.pencil"; case .crew: "person.3.sequence"; case .models: "cpu"; case .tools: "square.grid.2x2"
+        case .chat: "square.and.pencil"; case .crew: "person.3.sequence"; case .agents: "person.2.crop.square.stack"
+        case .research: "doc.text.magnifyingglass"; case .mail: "envelope"; case .calendar: "calendar"; case .notes: "note.text"
+        case .documents: "doc.richtext"; case .compare: "rectangle.split.2x1"; case .personas: "theatermasks"; case .cookbook: "fork.knife"
+        case .models: "cpu"; case .tools: "square.grid.2x2"
         case .memory: "brain"; case .voice: "waveform"; case .knowledge: "books.vertical"; case .tasks: "checklist"
-        case .system: "gauge.with.dots.needle.33percent"; case .settings: "gearshape"
         }
     }
+}
+
+extension Notification.Name {
+    /// Opens (or brings forward) the separate Settings window. Posted by `AppModel.openSettings`; handled by the menu bar label, which is always alive.
+    static let arjunOpenSettings = Notification.Name("ArjunOS.openSettings")
 }
 
 /// What the menu bar icon shows. Priority order is the order of the checks in `AppModel.menuState`.
@@ -78,6 +95,7 @@ final class AppModel {
     var scanLog: [String] = []
     var mcpServers: [MCPServer] = []
     var mcpDirectory: String?
+    var mcpTrace: ToolTrace?
     var settings: AppSettings?
     var health: BridgeHealth?
     var searchConsentDismissed = false
@@ -132,7 +150,10 @@ final class AppModel {
     @ObservationIgnored private var streamDirty = false
     @ObservationIgnored private var flushTask: Task<Void, Never>?
     private(set) var selectedModelKey: String?
+    var onceModelKey: String?                     // a different model for the next message only (composer → "This message only"); cleared after it is sent
     var isStreaming = false
+    /// The chat whose answer is being written right now (read-only; used by the Dark design's status dots).
+    var streamingConversationID: UUID? { isStreaming ? streamWorking.id : nil }
     var streamError: String?
     private var streamTask: Task<Void, Never>?
 
@@ -147,6 +168,9 @@ final class AppModel {
     var bridge: BridgeClient? { client }              // for the crew and other features that talk to the bridge directly
     let crew = CrewModel()
     let vault = VaultModel()
+    let downloads = DownloadsModel()                 // the shared, consent-gated download manager (models and tools features need)
+    let voice = VoiceModel()                         // push-to-talk and spoken replies (local engines; Apple on-device as the fallback)
+    let routines = RoutinesModel()                   // reminders and the daily brief; their notifications are shown by the app
     private var pollTask: Task<Void, Never>?
     private var lastSignature = ""
 
@@ -179,6 +203,18 @@ final class AppModel {
         let known = Set(conversations.map(\.id))
         conversations += list.filter { !known.contains($0.id) }
         conversations.sort { $0.updatedAt > $1.updatedAt }
+    }
+
+    /// Opens the Settings window (never replaces the main window's screen), optionally on one page.
+    func openSettings(_ section: SettingsSection? = nil) {
+        if let section { settingsSection = section.canonical }
+        NotificationCenter.default.post(name: .arjunOpenSettings, object: nil)
+    }
+
+    /// Shows a section in the main window and brings the window forward (used from the Settings window and the floating assistant).
+    func show(_ section: NavSection) {
+        selection = section
+        NotificationCenter.default.post(name: .arjunOpenMainWindow, object: nil)
     }
 
     /// Links in chat answers and source chips open in the built-in browser (when it is on); everything else goes to the system.
@@ -319,6 +355,7 @@ final class AppModel {
                                                   stateDirectory: Self.supportDir.appendingPathComponent("state"),
                                                   offline: offlineMode, bundledBridgePath: Self.bundledBridgePath))
         bridgeState = await supervisor.state; client = await supervisor.client
+        if client != nil { routines.attach(self); routines.startNotifier() }
         guard client != nil else { return }
         await rescan(force: true); await refreshAll(); await refreshSettings(); await refreshProfile(); await refreshMemories(); await refreshMCP(); await refreshHealth(); await refreshShell()
         pollTask?.cancel()
@@ -337,7 +374,7 @@ final class AppModel {
     /// How often to look for engines. Quick while nothing is connected (so Ollama is found as soon as it starts), relaxed once a model
     /// is available, and slower still when the window is hidden or covered. Opening the window triggers an immediate catch-up scan.
     private var scanInterval: TimeInterval { chatModels.isEmpty ? (windowIdle ? 20 : 6) : (windowIdle ? 60 : 20) }
-    private var pollTick: TimeInterval { windowIdle ? 15 : 6 }          // approvals are checked every tick; they are tiny requests
+    private var pollTick: TimeInterval { windowIdle ? 30 : 6 }         // calmer while the window is hidden (approvals still arrive within 30 s)          // approvals are checked every tick; they are tiny requests
 
     func restartBridge() async { pollTask?.cancel(); await supervisor.stop(); await bootstrap() }
     func shutdown() async { streamTask?.cancel(); pollTask?.cancel(); await supervisor.stop() }
@@ -389,6 +426,24 @@ final class AppModel {
 
     func removeDraft(_ id: UUID) { drafts.removeAll { $0.id == id } }
 
+    /// An image pasted from the clipboard (a screenshot, a copied picture) becomes an attachment, like a dropped image file.
+    func addPastedImage(_ data: Data, name: String = "Pasted image") {
+        guard drafts.count < Self.maxAttachments else { streamError = "You can attach up to \(Self.maxAttachments) files to one message."; return }
+        guard data.count <= Self.maxFileBytes else { streamError = "That image is larger than the \(Self.maxFileBytes / 1_048_576) MB limit."; return }
+        let n = drafts.filter { $0.name.hasPrefix(name) }.count
+        let label = n == 0 ? name : "\(name) \(n + 1)"
+        let draft = DraftAttachment(name: label, bytes: data.count, state: .reading)
+        drafts.append(draft)
+        let id = draft.id
+        Task { [weak self] in
+            let b64: String? = await Task<String?, Never>.detached(priority: .userInitiated) { ImageProcessor.jpegBase64(from: data) }.value
+            guard let self else { return }
+            guard let b64 else { self.updateDraft(id) { $0.state = .failed("This image couldn't be read.") }; return }
+            let a = Attachment(name: label, kind: "image", bytes: data.count, imageBase64: b64)
+            self.updateDraft(id) { $0.attachment = a; $0.state = .ready }
+        }
+    }
+
     private func updateDraft(_ id: UUID, _ change: (inout DraftAttachment) -> Void) {
         if let i = drafts.firstIndex(where: { $0.id == id }) { change(&drafts[i]) }
     }
@@ -420,23 +475,56 @@ final class AppModel {
         if isImage {
             let b64: String? = await Task<String?, Never>.detached(priority: .userInitiated) { ImageProcessor.jpegBase64(from: data) }.value
             guard let b64 else { updateDraft(id) { $0.state = .failed("This image couldn't be read.") }; return }
-            let a = Attachment(name: name, kind: "image", bytes: data.count, imageBase64: b64)
+            let seen = await ScanReader.imageOCR(data)                     // for a model that can't see pictures: its text, read on this Mac
+            let a = Attachment(name: name, kind: "image", bytes: data.count, text: seen.isEmpty ? nil : seen, imageBase64: b64)
             updateDraft(id) { $0.attachment = a; $0.state = .ready }
             return
         }
         guard let client else { updateDraft(id) { $0.state = .failed("The local bridge isn't running.") }; return }
         do {
-            let ex = try await client.extractFile(name: name, data: data)
+            var ex = try await client.extractFile(name: name, data: data)
+            if ex.kind == "pdf", let doc = PDFDocument(data: data), ScanPlan.isScanned(chars: ex.chars, pages: doc.pageCount) {
+                updateDraft(id) { $0.progress = "Reading scanned pages…" }
+                ex = await readScan(name: name, data: data, extracted: ex)
+                updateDraft(id) { $0.progress = nil }
+            }
             if ex.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 updateDraft(id) { $0.state = .failed(ex.warning ?? "No text was found in this file.") }; return
             }
-            let a = Attachment(name: name, kind: ex.kind, bytes: data.count, text: ex.text, note: ex.warning, chars: ex.chars)
+            var pages: [String]? = nil
+            if ex.kind == "pdf", let doc = PDFDocument(data: data), ScanPlan.isScanned(chars: ex.chars, pages: doc.pageCount) {
+                pages = await ScanReader.pageImages(pdf: data)              // sent only when the chosen model can see pictures
+            }
+            let a = Attachment(name: name, kind: ex.kind, bytes: data.count, text: ex.text, note: ex.warning, chars: ex.chars, pageImages: pages)
             updateDraft(id) { $0.attachment = a; $0.state = .ready }
         } catch let BridgeError.http(_, message) {
             updateDraft(id) { $0.state = .failed(message) }
         } catch {
             updateDraft(id) { $0.state = .failed(error.localizedDescription) }
         }
+    }
+
+    /// A scanned PDF: Apple's text recognition first (fast, on this Mac); a local vision model when that reads too little
+    /// (handwriting, poor scans). Both respect the page limit in Settings → Files.
+    private func readScan(name: String, data: Data, extracted ex: ExtractedFile) async -> ExtractedFile {
+        let status = try? await client?.visionStatus()
+        if status?.mode == "off" { return ex }
+        let maxPages = status?.maxPages ?? 20
+        var out = ex
+        let apple = await ScanReader.appleOCR(pdf: data, maxPages: maxPages)
+        let limitNote = (apple?.skipped ?? 0) > 0 ? " \(apple!.skipped) more scanned page(s) were not read (limit \(maxPages), Settings → Files)." : ""
+        if let a = apple, ScanPlan.goodEnough(pagesRead: a.pagesRead, pagesTried: a.pagesTried, chars: a.text.count) {
+            out.text = ScanPlan.merge(original: ex.text, ocr: a.text); out.chars = out.text.count
+            out.warning = "\(a.pagesRead) scanned page(s) read with text recognition on this Mac." + limitNote
+            return out
+        }
+        if let a = apple, !a.text.isEmpty {                                  // something is better than nothing
+            out.text = ScanPlan.merge(original: ex.text, ocr: a.text); out.chars = out.text.count
+            out.warning = "Only part of this scan could be read as text (\(a.pagesRead) of \(a.pagesTried) pages); a model that can see pictures gets the pages themselves." + limitNote
+            return out
+        }
+        if out.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.text = "(scanned pages; no text could be recognised)" }   // never refuse: a vision model still gets the pages
+        return out
     }
 
     // MARK: Chat
@@ -489,21 +577,50 @@ final class AppModel {
         }
     }
 
+    /// The model for the next reply: the composer's "this message only" choice when set, else the selected model.
+    private func replyModel() -> (endpoint: String, model: String)? {
+        ChatEditing.splitModelKey(onceModelKey) ?? ChatEditing.splitModelKey(selectedModelKey)
+    }
+
     func send(_ text: String, extraAttachments: [Attachment] = []) {
         guard !isStreaming else { return }
-        guard let key = selectedModelKey, let client else {
+        guard let parts = replyModel(), client != nil else {
             streamError = connectionHint ?? "Select a model first."; return
         }
-        let parts = key.split(separator: "|", maxSplits: 1).map(String.init); guard parts.count == 2 else { return }
         guard !isReadingFiles else { streamError = "Still reading your attachments — one moment."; return }
-        streamError = nil
-        doneUnread = false; doneClearTask?.cancel()
         var userMessage = ChatMessage(role: "user", content: text)
         let attached = readyAttachments + extraAttachments
         if !attached.isEmpty { userMessage.attachments = attached }
         drafts.removeAll()
         current.messages.append(userMessage)
         if current.messages.count == 1 { current.title = String(text.prefix(48)) }
+        beginReply(endpoint: parts.endpoint, model: parts.model)
+    }
+
+    /// Answers the last message again (with the composer's model, so "try that with another model" is one click).
+    func regenerate() {
+        guard !isStreaming, let parts = replyModel(), client != nil else { if client == nil || replyModel() == nil { streamError = connectionHint ?? "Select a model first." }; return }
+        guard let history = ChatEditing.historyForRegenerate(current.messages) else { return }
+        current.messages = history
+        beginReply(endpoint: parts.endpoint, model: parts.model)
+    }
+
+    /// Replaces a message you sent and answers it again; everything after it is removed (it no longer follows from it).
+    func editAndResend(_ id: UUID, text: String) {
+        guard !isStreaming, let parts = replyModel(), client != nil else { if client == nil || replyModel() == nil { streamError = connectionHint ?? "Select a model first." }; return }
+        guard let history = ChatEditing.historyForEdit(current.messages, id: id, newText: text) else { return }
+        current.messages = history
+        if history.count == 1 { current.title = String(history[0].content.prefix(48)) }
+        beginReply(endpoint: parts.endpoint, model: parts.model)
+    }
+
+    /// Streams an answer to `current.messages` (which ends with the user's message) from one model.
+    private func beginReply(endpoint: String, model: String) {
+        guard let client else { return }
+        let parts = [endpoint, model]
+        onceModelKey = nil                                   // "this message only" means exactly that
+        streamError = nil
+        doneUnread = false; doneClearTask?.cancel()
         current.endpoint = parts[0]; current.model = parts[1]
         let history = current.messages
         current.messages.append(ChatMessage(role: "assistant", content: "", model: parts[1]))
@@ -578,6 +695,9 @@ final class AppModel {
         computer.end()
         stopThinkingTicker(); watchdogTask?.cancel(); watchdogTask = nil; modelThinking = false
         if cleanFinish { doneUnread = true; if windowVisible { scheduleDoneClear(after: 4) } }
+        if cleanFinish, voice.status?.tts.speakReplies == true, let last = done.messages.last, last.role == "assistant", !last.content.isEmpty {
+            Task { await voice.speak(last.content) }                       // Settings → Voice → Read answers aloud
+        }
         persist(done)
     }
 
@@ -663,6 +783,11 @@ final class AppModel {
     func refreshMCP() async {
         if let s = await run("MCP", quiet: true, { try await $0.mcpServers() }) { mcpServers = s }
         if mcpDirectory == nil { mcpDirectory = await run("MCP", quiet: true, { try await $0.mcpDirectory() }) }
+    }
+    func refreshMCPTrace() async { if let t = await run("MCP", quiet: true, { try await $0.mcpTrace() }) { mcpTrace = t } }
+    func clearMCPTrace() async { _ = await run("MCP", quiet: true, { try await $0.clearMCPTrace() }); mcpTrace = nil }
+    func updateMCPSettings(mode: String? = nil, budget: Int? = nil) async {
+        if let st = await run("Settings", { try await $0.updateMCPSettings(mode: mode, budget: budget) }) { settings = st }
     }
     private func attempt(_ op: (BridgeClient) async throws -> Void) async -> String? {
         guard let c = client else { return BridgeError.notRunning.localizedDescription }

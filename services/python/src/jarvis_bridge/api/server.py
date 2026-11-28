@@ -14,8 +14,10 @@ from ..inference.base import ChatMessage, ProviderError, collect as collect_stre
 from ..inference.ollama import OllamaProvider
 from ..inference.openai_compat import OpenAICompatProvider
 from ..mcp.manager import MCPManager, ConfigError, normalize_name
+from ..mcp.secrets import default_store as mcp_secrets_store
 from ..mcp.client import MCPError
 from ..chat.orchestrator import ChatServices, run_chat
+from ..chat.budget import effective_window, plan as plan_context
 from ..computer.agent import ComputerRunner, stream_options
 from ..computer.broker import ComputerBroker
 from ..computer.cua import CuaConnection
@@ -29,16 +31,27 @@ from ..tools.sandbox import ShellSandbox
 from ..tools.shell import ShellRunner
 from ..tools.files import FileCreator
 from ..memory.store import MemoryStore
+from ..memory.semantic import SemanticSearch
+from ..downloads.manager import DownloadManager, DownloadError
+from ..routines.store import RoutineStore, RoutineError
+from ..voice.engines import VoiceEngines, VoiceError
+from ..routines.scheduler import RoutineScheduler, brief_prompt
+from ..downloads.catalog import CATALOG as DOWNLOAD_CATALOG, recommend_vision
+from ..files.scanned import pick_vision_model, scanned_pages, transcribe as transcribe_pages
+from ..security.netguard import is_loopback_url
 from ..obsidian.service import ObsidianService
+from ..knowledge.schedule import KnowledgeScheduler
+from ..knowledge.service import KnowledgeError, KnowledgeService
+from ..knowledge.triage import SCHEMA as KB_SCHEMA, stream_options as kb_stream_options
 from ..obsidian.vault import VaultError, discover_vaults, validate_root
 from ..security.audit import AuditLog
 from ..security.netguard import NetPolicy, EndpointRejected
 from ..security.policy import PolicyEngine
 from ..security.redact import redact, redact_text
+from ..workspace.integration import Workspace
+from ..studio.integration import Studio
 from ..orchestration.crew import CrewConfig, CrewEngine, CrewInput, CrewSession
 from ..orchestration.governor import ProviderRuntime
-from ..tools.sandbox import ShellSandbox
-from ..tools.shell import ShellRunner
 from dataclasses import replace as dc_replace
 from ..orchestration.resources import ModelRow, hardware_info, is_embedding, parse_params_b, read_system, warm_hardware, PREFERENCES
 
@@ -50,6 +63,7 @@ class AttachmentIn(BaseModel):
     name: str = Field(max_length=255); kind: str = Field(max_length=20)
     text: str | None = Field(default=None, max_length=700_000)
     image_b64: str | None = Field(default=None, max_length=8_000_000)
+    page_images: list[str] = Field(default_factory=list, max_length=8)       # scanned PDF pages, for models that can see pictures
     note: str | None = Field(default=None, max_length=300)
 
 class ChatMsg(BaseModel):
@@ -84,6 +98,7 @@ class ChatReq(BaseModel):
     temperature: float | None = Field(default=None, ge=0, le=2)
     page: PageIn | None = None                    # the browser tab the user is looking at, when they want to ask about it
     computer: ComputerOpt | None = None
+    specialist: str | None = Field(default=None, max_length=40)   # a specialist agent's own system prompt (studio)
 
 class EndpointReq(BaseModel):
     url: str; hint: str = "user-configured"
@@ -140,11 +155,55 @@ class SettingsReq(BaseModel):
     computer_browser_profile: str | None = Field(default=None, pattern="^(private|mine)$")
     computer_screenshot_dim: int | None = Field(default=None, ge=640, le=2048)
     computer_marks: bool | None = None
+    mcp_tool_mode: str | None = Field(default=None, pattern="^(auto|native|text)$")
+    mcp_tool_budget_chars: int | None = Field(default=None, ge=800, le=30_000)
+    mcp_max_calls: int | None = Field(default=None, ge=1, le=20)
+    mcp_max_retries: int | None = Field(default=None, ge=0, le=6)
+    mcp_result_chars: int | None = Field(default=None, ge=500, le=60_000)
+    mcp_trace_to_file: bool | None = None
     computer_num_ctx: int | None = Field(default=None, ge=2048, le=65_536)
     computer_prompt_chars: int | None = Field(default=None, ge=2000, le=40_000)
     computer_desktop_backend: str | None = Field(default=None, pattern="^(builtin|cua)$")
     computer_cua_command: str | None = Field(default=None, max_length=500)
     computer_display: str | None = Field(default=None, pattern="^(main|cursor|[1-9])$")
+    knowledge_enabled: bool | None = None
+    knowledge_consented: bool | None = None
+    knowledge_path: str | None = Field(default=None, max_length=1000)
+    knowledge_imessage: bool | None = None
+    knowledge_imessage_chats: list[str] | None = Field(default=None, max_length=2000)
+    knowledge_whatsapp: bool | None = None
+    knowledge_whatsapp_chats: list[str] | None = Field(default=None, max_length=2000)
+    knowledge_notes: bool | None = None
+    knowledge_schedule: str | None = Field(default=None, pattern="^(off|nightly|interval)$")
+    knowledge_schedule_hour: int | None = Field(default=None, ge=0, le=23)
+    knowledge_schedule_interval_hours: int | None = Field(default=None, ge=1, le=168)
+    knowledge_schedule_ac_only: bool | None = None
+    knowledge_schedule_min_free_mb: int | None = Field(default=None, ge=256, le=65_536)
+    knowledge_imessage_days: int | None = Field(default=None, ge=1, le=3650)
+    knowledge_folders: list[str] | None = Field(default=None, max_length=20)
+    knowledge_model: str | None = Field(default=None, max_length=300)
+    knowledge_num_ctx: int | None = Field(default=None, ge=2048, le=131_072)
+    knowledge_window_bytes: int | None = Field(default=None, ge=1000, le=40_000)
+    knowledge_portrait: bool | None = None
+    knowledge_auto_context: bool | None = None
+    knowledge_context_chars: int | None = Field(default=None, ge=800, le=20_000)
+    knowledge_max_items_per_run: int | None = Field(default=None, ge=1, le=5000)
+    semantic_search: str | None = Field(default=None, pattern="^(off|auto)$")
+    ocr_mode: str | None = Field(default=None, pattern="^(off|auto)$")
+    voice_stt: str | None = Field(default=None, pattern="^(auto|whisper|parakeet|apple)$")
+    voice_tts: str | None = Field(default=None, pattern="^(auto|piper|apple)$")
+    voice_speak_replies: bool | None = None
+    context_max_tokens: int | None = Field(default=None, ge=2048, le=262_144)
+    ocr_model: str | None = Field(default=None, max_length=300)
+    ocr_max_pages: int | None = Field(default=None, ge=1, le=100)
+    embedding_model: str | None = Field(default=None, max_length=300)
+
+class KnowledgeRunReq(BaseModel):
+    mode: str = Field(default="auto", pattern="^(auto|initial|iterative)$")
+    max_items: int | None = Field(default=None, ge=1, le=5000)
+
+class KnowledgeResetReq(BaseModel):
+    delete_files: bool = False
 
 class ObsConnectReq(BaseModel):
     path: str = Field(max_length=1000)
@@ -205,6 +264,31 @@ class McpSaveReq(BaseModel):
 class TrustReq(BaseModel):
     trusted: bool
 
+class McpPreviewReq(BaseModel):
+    query: str = Field(max_length=2000)
+    mode: str = Field(default="text", pattern="^(text|native)$")
+    budget: int | None = Field(default=None, ge=800, le=30_000)
+
+
+class RoutineScheduleIn(BaseModel):
+    type: str = Field(default="daily", pattern="^(once|daily|weekdays|weekly|interval)$")
+    at: str = Field(default="08:00", max_length=5); date: str = Field(default="", max_length=10)
+    days: list[int] = Field(default_factory=list, max_length=7); every_minutes: int = Field(default=60, ge=5, le=10080)
+
+class RoutineReq(BaseModel):
+    kind: str = Field(pattern="^(reminder|brief|agent)$"); title: str = Field(min_length=1, max_length=120)
+    agent_id: str = Field(default="", max_length=40); deliver: list[str] = Field(default_factory=list, max_length=3)
+    message: str = Field(default="", max_length=2000); schedule: RoutineScheduleIn = Field(default_factory=RoutineScheduleIn)
+    enabled: bool = True; ac_only: bool = False; min_free_mb: int = Field(default=2000, ge=256, le=65536); model: str = Field(default="", max_length=300)
+
+
+class SpeakReq(BaseModel):
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+class DownloadStartReq(BaseModel):
+    consent: bool = False                  # true only after the user clicked "Download" in the app's consent sheet
+
 
 class Services:
     def __init__(self, state_dir: Path, *, offline: bool = False, scanner: EndpointScanner | None = None,
@@ -212,6 +296,7 @@ class Services:
                  sandbox: ShellSandbox | None = None):
         state_dir.mkdir(parents=True, exist_ok=True)
         self.state_dir, self.offline = state_dir, offline
+        self._tool_caps: dict = {}
         self.net = NetPolicy(offline_mode=offline)
         self.audit = AuditLog(state_dir / "audit.db")
         self.policy = PolicyEngine(self.audit)
@@ -221,31 +306,150 @@ class Services:
         self.profile = ProfileStore(state_dir / "profile.json")
         self.scanner = scanner or EndpointScanner(policy=self.net)
         self.search = search or DuckDuckGoSearch(offline=offline)
-        self.mcp = MCPManager(state_dir / "mcp", self.policy, state_file=state_dir / "mcp_state.json",
+        self.mcp = MCPManager(state_dir / "mcp", self.policy, state_file=state_dir / "mcp_state.json", secrets=mcp_secrets_store(state_dir),
                               net_policy=self.net, http_transport=mcp_http_transport)
         self.providers: dict = {}
+        self.workspace = Workspace(self, state_dir, offline=offline)            # Odysseus features: cloud models, ...
         self.runtime = AgentRuntime(self.registry, self.policy, self._resolve, self._stream)
         self.sandbox = sandbox or ShellSandbox(workspace or state_dir / "workspace")
         self.shell = ShellRunner(self.sandbox, self.policy, self.audit)
         self.files = FileCreator(self.sandbox.workspace, self.policy)
         self.obsidian = ObsidianService(self.settings, state_dir, self.memory, audit=lambda **kw: self.audit.record(**kw))
+        self.knowledge = KnowledgeService(self.settings, state_dir, audit=lambda **kw: self.audit.record(**kw))
+        self._knowledge_task = None
+        self.knowledge_scheduler = KnowledgeScheduler(self.knowledge, self.knowledge_generate)
+        self.downloads = DownloadManager(state_dir / "models", DOWNLOAD_CATALOG, offline=offline, audit=lambda **kw: self.audit.record(**kw),
+                                         ollama_url=self.local_ollama_url)
+        self.knowledge.ocr_provider = self.knowledge_ocr                    # scanned PDFs in knowledge folders: read by a local vision model
+        self.routine_store = RoutineStore(state_dir / "routines.db")
+        self.voice = VoiceEngines(state_dir / "models", self.settings)              # speech programs run from the consent-gated models folder
+        self.routines = RoutineScheduler(self.routine_store, brief_writer=self.write_brief, audit=lambda **kw: self.audit.record(**kw))
+        self.semantic = SemanticSearch(self.settings, self.embedding_candidates, self.memory, lambda: [self.knowledge.index, self.obsidian.index], policy=self.net)
         self.computer_broker = ComputerBroker()                              # the macOS app answers through this one (POST /computer/requests/{id}/result)
         self.cua = CuaConnection(lambda: self.settings.value.computer_cua_command)       # the optional Cua Driver: only started when the desktop backend is "cua"
         self.computer_router = RoutingBroker(self.computer_broker, self.cua, self.settings)
         self.computer = ComputerRunner(self.settings, self.policy, self.audit, self.computer_router, offline=offline)
-        self.chat = ChatServices(self.memory, self.settings, self.search, self.mcp, self.shell, self.files, obsidian=self.obsidian, profile=self.profile, computer=self.computer)
+        self.chat = ChatServices(self.memory, self.settings, self.search, self.mcp, self.shell, self.files, obsidian=self.obsidian, profile=self.profile, computer=self.computer, knowledge=self.knowledge)
+        self.studio = Studio(self, state_dir, offline=offline)                  # Hermes / Dodaios features: system prompt, agents, WhatsApp, ...
+        self.routines.agent_runner, self.routines.deliver = self.studio.run_agent_routine, self.studio.deliver
         self.crews: dict = {}                       # crew id -> CrewSession (one running at a time: crews share the machine's memory; the last finished one is kept for follow-up chats)
         self._agent_shells: dict = {}               # (crew id, agent id) -> ShellRunner with that agent's own private workspace
         warm_hardware()                             # read CPU/GPU facts in the background so the first memory reading is not slow
 
     async def startup(self):
         """Reconnect servers the user already approved (best effort; failures are visible in their status)."""
+        try:                                                                  # credentials still written in server files move to the Keychain (backup first)
+            rep = await asyncio.to_thread(self.mcp.migrate_secrets)
+            if rep["files"]: self.audit.record(actor="system", decision="mcp_secrets_migrated", detail={"files": rep["files"], "secrets": rep["moved"]})
+        except Exception: pass
         for e in self.mcp.list_entries():
             if e.config is not None and e.approved and e.enabled:
                 try: await self.mcp.connect(e.name)
                 except Exception: pass
+        self.knowledge_scheduler.start()                                     # decides every minute; never starts a first analysis, never overrides a pause
+        self.semantic.start()                                                # embeds new memories/notes in the background (only when switched on)
+        self.routines.start()                                                # reminders and the daily brief (never acts; only notifies)
+        self.mcp.start_supervisor()                                          # keeps approved servers connected: retries a failed or crashed one with growing pauses
+        await self.workspace.startup()                                       # Odysseus features that run in the background (remote access, when on)
+        await self.studio.startup()                                          # WhatsApp (when on), built-for-you scans, the learned profile
+
+    async def tool_support(self, prov, endpoint: str, model: str) -> bool | None:
+        """Whether the model can do native function calling: True/False when the engine says, None when it cannot tell. Cached for ten minutes."""
+        key = (endpoint, model); hit = self._tool_caps.get(key)
+        if hit and time.monotonic() - hit[0] < 600: return hit[1]
+        probe = getattr(prov, "model_capabilities", None)
+        try: val = (await probe(model)).tools if probe else None
+        except Exception: val = None
+        self._tool_caps[key] = (time.monotonic(), val)
+        return val
+
+    # ---- scanned pages: a vision model on this Mac reads pages that have no selectable text ----
+    async def vision_model(self) -> str | None:
+        cfg = self.settings.value
+        if cfg.ocr_mode == "off": return None
+        rows = await self.model_rows()                                       # local engines only
+        return pick_vision_model(list(rows.values()), cfg.ocr_model)
+
+    def vision_ask(self, ref: str):
+        key, _, model = ref.partition("|"); prov = self.provider_for(key)
+        if not getattr(prov, "local", False): raise HTTPException(409, "Scanned pages are only read by a model on this Mac.")
+        async def ask(prompt: str, image_b64: str) -> str:
+            msgs = [ChatMessage("user", prompt, images_b64=(image_b64,))]
+            text, _ = await asyncio.wait_for(collect_stream(prov.chat_stream(model, msgs, temperature=0, num_predict=2000, max_tokens=2000,
+                                                                             keep_alive="10m", think=False)), 240)
+            return text
+        return ask
+
+    async def knowledge_ocr(self):
+        """For the knowledge runner: an async (pages) -> text reader when the knowledge model itself can see pictures, else None
+        (scanned pages are then skipped quietly; there is no separate vision model)."""
+        if self.settings.value.ocr_mode == "off": return None
+        ref = self.settings.value.knowledge_model
+        row = (await self.model_rows()).get(ref) if ref else None
+        if row is None or row.vision is not True: return None
+        ask = self.vision_ask(ref)
+        async def read(pages: list) -> str: return (await transcribe_pages(pages, ask))[0]
+        return read
+
+    # ---- the daily brief: a LOCAL model summarises memories and recent knowledge notes ----
+    async def write_brief(self, routine) -> str:
+        rows = await self.model_rows()                                       # local engines only
+        ref = routine.model or self.settings.value.knowledge_model
+        if ref not in rows:
+            from ..orchestration.resources import pick_worker
+            w = pick_worker(list(rows.values())); ref = w.ref if w else None
+        if not ref: raise RuntimeError("no local model is available for the daily brief")
+        mems = [m.content for m in self.memory.list(limit=60) if m.status in ("confirmed", "inferred") and m.sensitivity != "sensitive"][:25]
+        notes = []
+        try:
+            for n in self.knowledge.index.recent(8):
+                if n["rel"] == "README.md": continue
+                try: notes.append((n["title"], self.knowledge.read_note(n["rel"], max_chars=600)["body"]))
+                except Exception: continue
+        except Exception: pass
+        key, _, model = ref.partition("|"); prov = self.provider_for(key)
+        if not getattr(prov, "local", False): raise RuntimeError("the daily brief only uses a model on this Mac")
+        prompt = brief_prompt(routine, mems, notes, time.time())
+        text, _ = await asyncio.wait_for(collect_stream(prov.chat_stream(model, [ChatMessage("user", prompt)], num_predict=600, max_tokens=600, think=False, keep_alive="5m")), 300)
+        return redact_text(text)
+
+    def local_ollama_url(self) -> str | None:
+        """The first validated Ollama on this Mac (downloads of Ollama models go through it), or None."""
+        for e in self.scanner.endpoints():
+            if e.usable and e.kind == "ollama" and is_loopback_url(e.base_url): return e.base_url
+        return None
+
+    async def embedding_candidates(self) -> list:
+        """Every installed model on every usable endpoint, as plain rows for semantic search to choose an embedding model from."""
+        rows = []
+        for e in self.scanner.endpoints():
+            if not e.usable: continue
+            try: models = await self.provider_for(e.key).list_models()
+            except Exception: continue
+            for m in models:
+                rows.append({"ref": f"{e.key}|{m.id}", "id": m.id, "size": m.size_bytes, "embeddings": m.capabilities.embeddings,
+                             "kind": e.kind, "base_url": e.base_url, "key": e.key})
+        return rows
+
+    def remember_context(self, endpoint: str, model: str, ctx: int | None) -> None:
+        """Model listings already carry each model's context length: keep it, so a chat never needs an extra probe."""
+        if ctx: self._tool_caps[("ctx", endpoint, model)] = (time.monotonic(), ctx)
+
+    async def model_context(self, prov, endpoint: str, model: str, *, probe: bool = False) -> int | None:
+        """The model's context length (tokens) from the last model listing (or, with probe=True, one /api/show), cached for ten minutes.
+        None when unknown (most OpenAI-compatible servers say nothing)."""
+        key = ("ctx", endpoint, model); hit = self._tool_caps.get(key)
+        if hit and (time.monotonic() - hit[0] < 600 or not probe): return hit[1]
+        if not probe: return None
+        probe = getattr(prov, "model_context", None)
+        try: val = await probe(model) if probe else None
+        except Exception: val = None
+        self._tool_caps[key] = (time.monotonic(), val)
+        return val
 
     def provider_for(self, key: str):
+        if self.workspace.is_cloud(key): return self.workspace.provider(key)      # hosted model the user connected with an API key
+        if key.startswith("cli:"): return self.studio.provider(key)              # the user's own Claude / ChatGPT subscription through its CLI
         ep = next((e for e in self.scanner.endpoints() if e.key == key), None)
         if ep is None or not ep.usable:
             raise HTTPException(404, f"endpoint {key!r} is unknown or not validated")
@@ -277,6 +481,7 @@ class Services:
             except Exception: continue
             for m in models:
                 ref = f"{e.key}|{m.id}"
+                self.remember_context(e.key, m.id, m.context_length)
                 rows[ref] = ModelRow(ref, m.id, m.size_bytes, parse_params_b(m.parameter_size, m.id, m.size_bytes), m.capabilities.vision,
                                      m.capabilities.chat is not False and not is_embedding(m.id), bool(getattr(prov, "can_manage_memory", False)), m.context_length)
         return rows
@@ -310,14 +515,39 @@ class Services:
             return text
         async def agent_chat(ref: str, msgs: list, page: dict | None = None, agent: str | None = None, crew: str | None = None):
             key, _, model = ref.partition("|"); prov = self.provider_for(key)
-            def stream(m, messages): return prov.chat_stream(m, messages)
+            window, num_ctx = effective_window(rows[ref].context_length if ref in rows else None, self.settings.value.context_max_tokens,
+                                               engine_sets_window=isinstance(prov, OllamaProvider))
+            extra = {"num_ctx": num_ctx} if num_ctx else {}
+            def stream(m, messages, **kw): return prov.chat_stream(m, messages, **{**extra, **kw})
             chat = self.agent_chat_services(crew, agent)
-            async for ev in run_chat(stream, model, list(msgs), chat, supports_vision=rows[ref].vision if ref in rows else None, page=page):
+            async for ev in run_chat(stream, model, list(msgs), chat, supports_vision=rows[ref].vision if ref in rows else None, page=page, context_window=window):
                 yield redact(ev)
         return CrewEngine(llm=llm, agent_chat=agent_chat, models=rows, runtime=self.model_runtime(), sysmem=read_system)
 
+    async def knowledge_generate(self):
+        """The model call for knowledge mapping. LOCAL providers only: the raw text of messages and files is never sent to a hosted model."""
+        cfg = self.settings.value
+        if not cfg.knowledge_model: raise HTTPException(409, "Choose a local model for the knowledge base first (Knowledge → Personal → Setup).")
+        key, _, model = cfg.knowledge_model.partition("|")
+        try: prov = self.provider_for(key)
+        except Exception: raise HTTPException(409, "The model chosen for the knowledge base is not available. Choose another in Knowledge → Personal → Setup.")
+        if not getattr(prov, "local", False):
+            raise HTTPException(409, "The knowledge base only uses models running on this Mac. Choose a local model (Ollama or LM Studio on this machine).")
+        opts = kb_stream_options(cfg.knowledge_num_ctx)
+        text_opts = {k: v for k, v in opts.items() if k != "format"} | {"num_predict": 500, "max_tokens": 500}
+        async def generate(prompt: str, json: bool = True) -> str:
+            text, _last = await asyncio.wait_for(collect_stream(prov.chat_stream(model, [ChatMessage("user", prompt)], **(opts if json else text_opts))), 300)
+            return text
+        return generate
+
     async def close(self):
+        await self.knowledge_scheduler.stop()
+        await self.routines.stop()
+        await self.semantic.stop()
+        self.knowledge.close()
         for p in self.providers.values(): await p.aclose()
+        await self.workspace.close()
+        await self.studio.close()
         await self.mcp.close()
         await self.cua.close()                                               # stops the Cua Driver process if it was ever started
 
@@ -361,6 +591,9 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
             import importlib; importlib.invalidate_caches(); importlib.import_module("pypdf"); return True
         except Exception: return False
 
+    svc.workspace.install(app)                                              # /v1/cloud ... (Odysseus features)
+    svc.studio.install(app)                                                 # /v1/studio ... (Hermes / Dodaios features)
+
     @app.get(v + "/health")
     async def health():
         import sys
@@ -399,15 +632,18 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
             if not e.usable: continue
             try: ms = await svc.provider_for(e.key).list_models()
             except ProviderError as ex: out.append({"endpoint": e.key, "error": ex.as_dict()}); continue
+            for m in ms: svc.remember_context(e.key, m.id, m.context_length)
             out += [{"endpoint": e.key, "id": m.id, "size_bytes": m.size_bytes, "family": m.family, "quantization": m.quantization,
                      "context_length": m.context_length, "capabilities": m.capabilities.__dict__, "local": m.local} for m in ms]
-        return out
+        return out + await svc.workspace.model_rows() + await svc.studio.model_rows()
 
     @app.post(v + "/chat")
     async def chat(r: ChatReq):
         prov = svc.provider_for(r.endpoint)
         if not prov.local and svc.offline: raise HTTPException(409, "offline mode is on; remote providers are disabled")
-        if not prov.local: raise HTTPException(409, "remote provider requires explicit per-request approval")
+        if not prov.local and not svc.workspace.is_cloud(r.endpoint) and not svc.studio.is_cli(r.endpoint): raise HTTPException(409, "remote provider requires explicit per-request approval")
+        chat_svc = svc.workspace.chat_services_for(r.endpoint, svc.chat)   # hosted models: no computer, knowledge base or vault; memory only if shared
+        chat_svc = svc.studio.chat_services(r.endpoint, r.specialist, chat_svc)   # system prompt, context files, learned profile, terminal backend
         msgs = [ChatMessage(m.role, m.content, attachments=tuple(a.model_dump() for a in m.attachments)) for m in r.messages]
         supports_vision = None
         last_user = next((m.content for m in reversed(r.messages) if m.role == "user"), "")
@@ -419,18 +655,43 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
                 supports_vision = info.capabilities.vision if info else None
             except ProviderError: supports_vision = None
         opts = {"temperature": r.temperature} if r.temperature is not None else {}
-        def stream(model, messages): return prov.chat_stream(model, messages, **opts)
+        ctx_len = await svc.model_context(prov, r.endpoint, r.model)
+        window, num_ctx = effective_window(ctx_len, cfg_.context_max_tokens, engine_sets_window=isinstance(prov, OllamaProvider))
+        if num_ctx: opts["num_ctx"] = num_ctx                                  # Ollama otherwise runs the model with its own small default window
+        supports_tools = None
+        svc.mcp.trace.set_file(svc.state_dir / "mcp_trace.jsonl" if cfg_.mcp_trace_to_file else None)
+        if cfg_.mcp_tool_mode == "auto" and svc.mcp.catalog.specs(): supports_tools = await svc.tool_support(prov, r.endpoint, r.model)
+        def stream(model, messages, **extra): return prov.chat_stream(model, messages, **{**opts, **extra})
         def cstream(model, messages, **extra):                                 # computer use: keep the model loaded, answer in JSON, cap the length (fast decisions)
             o = stream_options(cfg_); o.update(extra)
             return prov.chat_stream(model, messages, **o)
+        turn = svc.workspace.turn(r.endpoint, stream, r.model, msgs)          # Odysseus: matching skills in, automatic memory + skill learning after
+        msgs = turn.messages
         async def sse() -> AsyncIterator[str]:
             try:
-                async for ev in run_chat(stream, r.model, msgs, svc.chat, supports_vision=supports_vision, page=r.page.model_dump() if r.page else None,
-                                         computer=r.computer.model_dump() if r.computer else None, computer_stream=cstream):
+                async for ev in run_chat(stream, r.model, msgs, chat_svc, supports_vision=supports_vision, page=r.page.model_dump() if r.page else None,
+                                         computer=r.computer.model_dump() if r.computer else None, computer_stream=cstream, supports_tools=supports_tools,
+                                         context_window=window):
+                    turn.see(ev)
                     yield "data: " + json.dumps(redact(ev)) + "\n\n"
+                turn.finish()
             except Exception as e:                                            # never leave the client hanging
                 yield "data: " + json.dumps({"error": {"kind": "internal", "message": redact_text(f"{type(e).__name__}: {e}")}}) + "\n\n"
         return StreamingResponse(sse(), media_type="text/event-stream")
+
+    # ---- context window: how much a model can be given (for the budget settings in the app) ----
+    @app.get(v + "/context")
+    async def context_info(endpoint: str, model: str):
+        prov = svc.provider_for(endpoint)
+        cfg_ = svc.settings.value
+        ctx_len = await svc.model_context(prov, endpoint, model[:300], probe=True)
+        window, num_ctx = effective_window(ctx_len, cfg_.context_max_tokens, engine_sets_window=isinstance(prov, OllamaProvider))
+        full = plan_context({"files": cfg_.attachment_context_chars, "page": cfg_.page_context_chars, "vault": cfg_.obsidian_context_chars,
+                             "knowledge": cfg_.knowledge_context_chars}, window=window, num_ctx=num_ctx, history_chars=0, present={"files", "page", "vault", "knowledge"})
+        from ..chat.budget import CHARS_PER_TOKEN, REPLY_TOKENS, OVERHEAD_TOKENS
+        room = max(0, int((window - REPLY_TOKENS - OVERHEAD_TOKENS) * CHARS_PER_TOKEN)) if window else None
+        return {"model": model, "context_length": ctx_len, "cap": cfg_.context_max_tokens, "window": window, "num_ctx": num_ctx, "room_chars": room,
+                "all_sources": full.as_event()}
 
     # ---- computer use: the app answers what the bridge asked it to do ----
     @app.post(v + "/computer/requests/{rid}/result")
@@ -480,8 +741,178 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
         from dataclasses import asdict
         try: new = svc.settings.update(**{k: x for k, x in r.model_dump().items() if x is not None})
         except ValueError as e: raise HTTPException(422, str(e))
-        svc.audit.record(actor="user", decision="settings_changed", detail=asdict(new))
+        detail = asdict(new)
+        detail["knowledge_imessage_chats"] = len(new.knowledge_imessage_chats)          # chat GUIDs carry phone numbers and emails, folder paths carry names:
+        detail["knowledge_whatsapp_chats"] = len(new.knowledge_whatsapp_chats)         # JIDs carry phone numbers: counts only
+        detail["knowledge_folders"] = len(new.knowledge_folders)                        # the audit log keeps counts only
+        detail["knowledge_path"] = bool(new.knowledge_path)
+        svc.audit.record(actor="user", decision="settings_changed", detail=detail)
+        if r.semantic_search is not None or r.embedding_model is not None:
+            with contextlib.suppress(Exception): await svc.semantic.configure()
         return {**asdict(new), "web_search_active": new.web_search_active, "offline_mode": svc.offline}
+
+    # ---- semantic search (a local embedding model; off by default) ----
+    @app.get(v + "/semantic/status")
+    async def semantic_status():
+        return await asyncio.to_thread(svc.semantic.status)
+
+    @app.get(v + "/semantic/models")
+    async def semantic_models():
+        """Installed embedding models on this Mac, best first. Nothing is ever downloaded."""
+        return {"models": [{"ref": m["ref"], "id": m["id"], "size": m.get("size"), "endpoint": m["key"]} for m in await svc.semantic.models()]}
+
+    @app.post(v + "/semantic/apply")
+    async def semantic_apply():
+        return await svc.semantic.configure()
+
+    # ---- voice: speech-to-text (push-to-talk) and spoken replies, with local programs only ----
+    @app.get(v + "/voice/status")
+    async def voice_status():
+        return await asyncio.to_thread(svc.voice.status)
+
+    @app.post(v + "/voice/transcribe")
+    async def voice_transcribe(request: Request):
+        """Raw WAV bytes in; X-Engine may name whisper | parakeet (default: the chosen one). The audio is deleted right after."""
+        data = await request.body()
+        engine = (request.headers.get("x-engine") or "").strip() or None
+        if engine not in (None, "whisper", "parakeet"): raise HTTPException(422, "engine must be whisper or parakeet")
+        try: out = await asyncio.to_thread(svc.voice.transcribe, data, engine)
+        except VoiceError as e: raise HTTPException(e.status, str(e))
+        svc.audit.record(actor="user", decision="voice_transcribed", detail={"engine": out["engine"], "seconds": out["seconds"], "bytes": len(data)})   # never the words
+        return out
+
+    @app.post(v + "/voice/speak")
+    async def voice_speak(r: SpeakReq):
+        from fastapi.responses import Response
+        try: wav = await asyncio.to_thread(svc.voice.speak, r.text)
+        except VoiceError as e: raise HTTPException(e.status, str(e))
+        return Response(content=wav, media_type="audio/wav")
+
+    # ---- routines: reminders and the daily brief (notifications only; they never act) ----
+    def _rt(e: RoutineError): return HTTPException(422, str(e))
+
+    @app.get(v + "/routines")
+    async def routines_list():
+        return {"routines": [r.as_dict() for r in svc.routine_store.list()], "paused": svc.routine_store.paused, "last_tick": svc.routines.last_tick}
+
+    @app.post(v + "/routines", status_code=201)
+    async def routines_create(r: RoutineReq):
+        try:
+            rt = svc.routine_store.create(**{**r.model_dump(), "schedule": r.schedule.model_dump()})
+            rt = svc.routine_store.save(svc.routines.plan(rt))
+        except RoutineError as e: raise _rt(e)
+        svc.audit.record(actor="user", decision="routine_created", detail={"routine": rt.id, "kind": rt.kind, "schedule": rt.schedule.type})
+        return rt.as_dict()
+
+    @app.put(v + "/routines/{rid}")
+    async def routines_update(rid: str, r: RoutineReq):
+        old = svc.routine_store.get(rid)
+        if old is None: raise HTTPException(404, "unknown routine")
+        try:
+            for k, x in r.model_dump().items(): setattr(old, k, x)
+            from ..routines.store import Schedule
+            old.schedule = Schedule(**r.schedule.model_dump())
+            rt = svc.routine_store.save(svc.routines.plan(old.validate()))
+        except RoutineError as e: raise _rt(e)
+        return rt.as_dict()
+
+    @app.delete(v + "/routines/{rid}")
+    async def routines_delete(rid: str):
+        if not svc.routine_store.delete(rid): raise HTTPException(404, "unknown routine")
+        svc.audit.record(actor="user", decision="routine_deleted", detail={"routine": rid})
+        return {"deleted": rid}
+
+    @app.post(v + "/routines/{rid}/run")
+    async def routines_run(rid: str):
+        rt = svc.routine_store.get(rid)
+        if rt is None: raise HTTPException(404, "unknown routine")
+        res = await svc.routines.run_now(rt)
+        if res["outcome"] == "no_model": raise HTTPException(409, "No local chat model is available to write the brief. Start Ollama or choose a model.")
+        return res
+
+    @app.post(v + "/routines/pause")
+    async def routines_pause():
+        svc.routine_store.set_paused(True); return {"paused": True}
+
+    @app.post(v + "/routines/resume")
+    async def routines_resume():
+        svc.routine_store.set_paused(False); return {"paused": False}
+
+    @app.get(v + "/routines/notifications")
+    async def routines_notifications(undelivered: bool = False, limit: int = 50):
+        return {"notifications": svc.routine_store.notifications(undelivered=undelivered, limit=max(1, min(limit, 200)))}
+
+    @app.post(v + "/routines/notifications/{nid}/delivered")
+    async def routines_delivered(nid: str):
+        if not svc.routine_store.mark_delivered(nid): raise HTTPException(404, "unknown notification")
+        return {"delivered": nid}
+
+    @app.post(v + "/routines/notifications/clear")
+    async def routines_clear():
+        return {"cleared": svc.routine_store.clear_notifications()}
+
+    # ---- scanned PDFs (no selectable text): read page pictures with a local vision model ----
+    @app.get(v + "/vision/status")
+    async def vision_status():
+        cfg = svc.settings.value
+        rows = await svc.model_rows()
+        vis = sorted(r.ref for r in rows.values() if r.vision is True and r.chat)
+        chosen = await svc.vision_model()
+        offer = None
+        if not vis and not svc.offline:
+            try: sm = await asyncio.to_thread(read_system); offer = recommend_vision(sm.available, sm.total)
+            except Exception: offer = recommend_vision(None)
+        return {"mode": cfg.ocr_mode, "model": chosen, "models": vis, "max_pages": cfg.ocr_max_pages, "offer": offer}
+
+    @app.post(v + "/files/ocr")
+    async def files_ocr(request: Request):
+        """Raw PDF bytes in (X-Filename header, like /files/extract). Pages without text are read by a local vision model."""
+        from urllib.parse import unquote
+        name = unquote(request.headers.get("x-filename") or "file.pdf")[:255]
+        data = await request.body()
+        if len(data) > MAX_BYTES: raise HTTPException(413, f"File is larger than the {MAX_BYTES // 2**20} MB limit.")
+        if not name.lower().endswith(".pdf") and not data.startswith(b"%PDF"): raise HTTPException(415, "Only PDFs can be read this way.")
+        ref = await svc.vision_model()
+        if ref is None:
+            raise HTTPException(409, "Reading scanned pages is off." if svc.settings.value.ocr_mode == "off" else
+                                "No vision model is installed on this Mac, so scanned pages can't be read yet.")
+        try: sp = await asyncio.wait_for(asyncio.to_thread(scanned_pages, data, max_pages=svc.settings.value.ocr_max_pages), 60)
+        except Exception as e: raise HTTPException(422, f"Couldn't read this PDF ({type(e).__name__}).")
+        text, ok = await transcribe_pages(sp.images, svc.vision_ask(ref)) if sp.images else ("", 0)
+        warn = []
+        if sp.skipped: warn.append(f"Only the first {len(sp.images)} scanned pages were read ({sp.skipped} more not read; the limit is in Settings → Files).")
+        if sp.images and ok < len(sp.images): warn.append(f"{len(sp.images) - ok} scanned page(s) gave no text.")
+        if sp.no_picture: warn.append(f"{sp.no_picture} page(s) had neither text nor a picture.")
+        svc.audit.record(actor="user", decision="ocr_pages", detail={"pages": len(sp.images), "read": ok, "model": ref})   # counts only, never text
+        return {"name": name, "text": text, "model": ref, "pages_total": sp.total, "pages_scanned": len(sp.images), "pages_read": ok,
+                "pages_with_text": sp.text_pages, "skipped": sp.skipped, "warning": " ".join(warn) or None}
+
+    # ---- downloads: models and tools a feature needs, only after consent in the app (never in offline mode) ----
+    def _dl(e: DownloadError): return HTTPException(e.status, str(e))
+
+    @app.get(v + "/downloads")
+    async def downloads_list():
+        return await svc.downloads.view()
+
+    @app.post(v + "/downloads/{item_id}/start", status_code=202)
+    async def downloads_start(item_id: str, r: DownloadStartReq):
+        from dataclasses import asdict
+        try: return asdict(svc.downloads.start(item_id[:100], consent=r.consent))
+        except DownloadError as e: raise _dl(e)
+
+    @app.post(v + "/downloads/{item_id}/cancel")
+    async def downloads_cancel(item_id: str):
+        return {"cancelled": svc.downloads.cancel(item_id[:100])}
+
+    @app.delete(v + "/downloads/{item_id}")
+    async def downloads_delete(item_id: str):
+        try: return await svc.downloads.delete(item_id[:100])
+        except DownloadError as e: raise _dl(e)
+
+    @app.post(v + "/semantic/reindex")
+    async def semantic_reindex():
+        if svc.semantic.embedder is None: raise HTTPException(409, "Semantic search is off or has no embedding model.")
+        return await asyncio.to_thread(svc.semantic.reindex)
 
     @app.post(v + "/tools/web_search/test")
     async def web_search_test(r: SearchTestReq):
@@ -608,6 +1039,114 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
         return {"id": t.id, "state": t.state.value, "output": t.output, "error": t.error, "model": t.model_used, "degraded": t.degraded,
                 "tokens": {"prompt": t.prompt_tokens, "completion": t.completion_tokens}, "duration_s": t.duration,
                 "trace": [{"ts": e.ts, "kind": e.kind, "detail": redact(e.detail)} for e in t.trace]}
+
+    # ---- personal knowledge base (messages + files -> local model -> Markdown notes) ----
+    kn = svc.knowledge
+
+    def _kn_err(e: KnowledgeError): raise HTTPException(e.status, str(e))
+
+    @app.get(v + "/knowledge/status")
+    async def knowledge_status(): return kn.status()
+
+    @app.get(v + "/knowledge/sources/check")
+    async def knowledge_check(): return {"sources": await asyncio.to_thread(kn.check_sources)}
+
+    @app.get(v + "/knowledge/imessage/chats")
+    async def knowledge_chats():
+        try: return {"chats": await asyncio.to_thread(kn.list_chats)}
+        except KnowledgeError as e: _kn_err(e)
+
+    @app.get(v + "/knowledge/whatsapp/chats")
+    async def knowledge_whatsapp_chats():
+        try: return {"chats": await asyncio.to_thread(kn.list_whatsapp_chats)}
+        except KnowledgeError as e: _kn_err(e)
+
+    @app.post(v + "/knowledge/run", status_code=202)
+    async def knowledge_run(r: KnowledgeRunReq):
+        try: kn.preflight(r.mode)
+        except KnowledgeError as e: _kn_err(e)
+        gen = await svc.knowledge_generate()                                          # 409 unless the chosen model runs on this Mac
+
+        async def go():
+            try: await kn.run(gen, mode=r.mode, max_items=r.max_items)
+            except KnowledgeError as e: kn.last_run = {"error": str(e)}
+            except Exception as e: kn.last_run = {"error": f"The analysis stopped ({type(e).__name__}). Your progress is saved; run it again to continue."}
+        svc._knowledge_task = asyncio.get_running_loop().create_task(go())
+        return {"started": True}
+
+    @app.get(v + "/knowledge/schedule")
+    async def knowledge_schedule(): return svc.knowledge_scheduler.describe()
+
+    @app.get(v + "/knowledge/diagnostics")
+    async def knowledge_diagnostics():
+        """Plain-language health report: what works, what does not, and exactly what to do. Reads no message, note or file content."""
+        from ..knowledge import diagnostics as KD
+        sources = await asyncio.to_thread(kn.check_sources) if svc.settings.value.knowledge_enabled else []
+        model_ok, model_msg = True, ""
+        if svc.settings.value.knowledge_enabled:
+            try: await svc.knowledge_generate()
+            except HTTPException as e: model_ok, model_msg = False, str(e.detail)
+            except Exception as e: model_ok, model_msg = False, f"The model could not be checked ({type(e).__name__})."
+        try: sysmem = await asyncio.to_thread(read_system)
+        except Exception: sysmem = None
+        rows = KD.build(kn, sources=sources, model_ok=model_ok, model_message=model_msg, sysmem=sysmem, schedule=svc.knowledge_scheduler.describe())
+        return {**KD.summary(rows), "checks": rows, "bridge_version": __version__}
+
+    @app.post(v + "/knowledge/selftest")
+    async def knowledge_selftest():
+        """Runs the built-in self-test on SYNTHETIC data in a temporary folder: never touches your real messages, notes or files."""
+        from ..knowledge.selftest import run_selftest
+        rows = await asyncio.to_thread(run_selftest)
+        bad = sum(1 for r in rows if r["status"] != "ok")
+        return {"status": "ok" if not bad else "fail", "headline": "The knowledge system works on this Mac." if not bad else f"{bad} self-test check(s) failed.", "checks": rows}
+
+    @app.post(v + "/knowledge/pause")
+    async def knowledge_pause():
+        svc.audit.record(actor="user", decision="knowledge_pause", detail={})
+        return svc.knowledge_scheduler.pause()
+
+    @app.post(v + "/knowledge/resume")
+    async def knowledge_resume():
+        svc.audit.record(actor="user", decision="knowledge_resume", detail={})
+        return svc.knowledge_scheduler.resume()
+
+    @app.post(v + "/knowledge/cancel")
+    async def knowledge_cancel(): return {"cancelling": kn.cancel()}
+
+    @app.post(v + "/knowledge/build")
+    async def knowledge_build():
+        if not kn.active: raise HTTPException(409, "The knowledge base is off or has no consent yet.")
+        if kn.running: raise HTTPException(409, "An analysis is running; the notes are rebuilt when it finishes.")
+        gen = None
+        if svc.settings.value.knowledge_portrait and svc.settings.value.knowledge_model:
+            try: gen = await svc.knowledge_generate()
+            except HTTPException: gen = None                                          # no usable local model: the plain portrait line is used
+        return await kn.build(gen)
+
+    @app.get(v + "/knowledge/search")
+    async def knowledge_search(q: str, limit: int = 6):
+        return {"results": await asyncio.to_thread(kn.search, q, max(1, min(limit, 20)))}
+
+    # ---- the 3D knowledge map: read-only views of the knowledge folder (nothing here writes a file or reads a message) ----
+    @app.get(v + "/knowledge/graph")
+    async def knowledge_graph(known: str | None = None, max_nodes: int = 4000, similar: bool = False):
+        """Notes as nodes, [[links]] as edges. Pass the `version` you already have as `known`: if nothing changed the answer is one line.
+        similar=true adds "similar" (meaning-based pairs, a separate list; needs semantic search)."""
+        return await asyncio.to_thread(functools.partial(kn.graph, (known or "")[:64] or None, max(50, min(max_nodes, 8000)), similar=similar))
+
+    @app.get(v + "/knowledge/graph/search")
+    async def knowledge_graph_search(q: str, limit: int = 60):
+        return {"results": await asyncio.to_thread(kn.graph_search, q[:300], max(1, min(limit, 100)))}
+
+    @app.get(v + "/knowledge/note")
+    async def knowledge_note(path: str):
+        try: return await asyncio.to_thread(kn.read_note, path[:1000])
+        except KnowledgeError as e: _kn_err(e)
+
+    @app.post(v + "/knowledge/reset")
+    async def knowledge_reset(r: KnowledgeResetReq):
+        try: return kn.reset(delete_files=r.delete_files)
+        except KnowledgeError as e: _kn_err(e)
 
     # ---- Obsidian vault (knowledge base + memory storage) ----
     obs = svc.obsidian
@@ -828,6 +1367,38 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
 
     @app.get(v + "/mcp/servers")
     async def mcp_list(): return svc.mcp.status()
+
+    # ---- MCP debugging: what was discovered, what a model was shown, what it asked for, what really ran ----
+    @app.get(v + "/mcp/tools")
+    async def mcp_tools():
+        """Every discovered tool with its COMPLETE description and input schema, exactly as the server reported it."""
+        out = []
+        for server in sorted({sp.server for sp in svc.mcp.catalog.specs()}):
+            tools = [sp for sp in svc.mcp.catalog.specs() if sp.server == server]
+            out.append({"server": server, "instructions": svc.mcp.catalog.instructions(server),
+                        "tools": [{"name": sp.name, "qualified": sp.qualified, "title": sp.title, "description": sp.description, "input_schema": sp.input_schema,
+                                   "annotations": sp.annotations, "schema_hash": sp.schema_hash} for sp in tools]})
+        return {"servers": out}
+
+    @app.get(v + "/mcp/trace")
+    async def mcp_trace(turn: str | None = None, since: int = 0, limit: int = 300):
+        from ..toolcall.trace import describe
+        return {"turns": svc.mcp.trace.turns(), "entries": [{**e, **describe(e)} for e in svc.mcp.trace.entries(turn=turn, since=since, limit=min(max(int(limit), 1), 1000))]}
+
+    @app.delete(v + "/mcp/trace")
+    async def mcp_trace_clear(): svc.mcp.trace.clear(); return {"cleared": True}
+
+    @app.post(v + "/mcp/preview")
+    async def mcp_preview(r: McpPreviewReq):
+        """What a model would be shown for this request, without calling any model and without logging a turn."""
+        from ..toolcall.protocol import NativeProtocol, TextProtocol
+        from ..toolcall import render as _render
+        budget = r.budget or svc.settings.value.mcp_tool_budget_chars
+        sel = svc.mcp.catalog.select(r.query, budget)
+        proto = NativeProtocol(sel, frozenset(_render._words(r.query))) if r.mode == "native" else TextProtocol(sel)
+        return {"mode": r.mode, "budget": budget, "chars": sel.chars, "tools_total": sel.total, "with_cards": [c.spec.qualified for c in sel.cards],
+                "grouped": [m.qualified for c in sel.cards for m in c.siblings], "names_only": [x.qualified for x in sel.index], "prompt_block": proto.system_block(),
+                "native_tools": proto.request_options().get("tools", [])}
 
     @app.get(v + "/mcp/directory")
     async def mcp_dir(): return {"path": str(svc.mcp.dir)}

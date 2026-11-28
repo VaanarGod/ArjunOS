@@ -2,6 +2,8 @@
 """Generate API contract fixtures from the REAL bridge app (mock Ollama backend) for the Swift tests.
    python scripts/gen_fixtures.py [--check]   (--check exits 1 if committed fixtures are stale)"""
 import asyncio, json, sys, tempfile
+import os
+os.environ.setdefault("JARVIS_MCP_SECRETS", "memory")      # never touch the real Keychain while generating fixtures
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "services/python/src"), str(ROOT / "services/python/tests")]
@@ -98,6 +100,27 @@ async def build() -> dict:
             out["page_in_fields"] = sorted(PageIn.model_fields)
             out["chat_events_page"] = [{"page_used": build_page_block(sample, "price?", 16000).use.as_event()}, {"thinking": True}, {"ping": True},
                                        {"delta": "On the page: $19.99."}, {"done": True, "prompt_tokens": None, "completion_tokens": None}]
+            # the 3D knowledge map: a real knowledge folder written by the real planner, read through the three read-only routes
+            from jarvis_bridge.knowledge import kbvault
+            from test_knowledge_graph import drafts as kb_drafts, T0 as KB_T0
+            kb_root = Path(td) / "kb"; kbvault.publish(kb_root, kbvault.plan(kb_drafts(), portrait="The user keeps notes about friends and plans.", now=KB_T0 + 50 * 86400))
+            (kb_root / "Mine.md").write_text("# Mine\n\nSee [[Alex Rivera|Alex]] and [[Nobody Here]] and Tom & Jerry. #ideas\n", encoding="utf-8")
+            await c.put("/v1/settings", json={"knowledge_path": str(kb_root)})
+            def scrub(o):                      # machine-specific values: the temp folder, file timestamps, the timestamp-derived version
+                if isinstance(o, dict): return {k: ("KB_ROOT" if k == "root" else "VERSION" if k == "version" else 0.0 if k == "mtime" else scrub(v)) for k, v in o.items()}
+                if isinstance(o, list): return [scrub(x) for x in o]
+                return o
+            async def kget(route, **params):          # a fixture must be a real answer: an error body would make a contract test fail for the wrong reason
+                r = await c.get(route, params=params); assert r.status_code == 200, f"{route} {params} -> {r.status_code} {r.text}"; return scrub(r.json())
+            g = await kget("/v1/knowledge/graph"); out["knowledge_graph"] = g
+            out["knowledge_graph_unchanged"] = await kget("/v1/knowledge/graph", known=(await c.get("/v1/knowledge/graph")).json()["version"])
+            out["knowledge_note"] = await kget("/v1/knowledge/note", path="Timeline/2026-03.md")
+            out["knowledge_note_yours"] = await kget("/v1/knowledge/note", path="Mine.md")
+            out["knowledge_graph_search"] = await kget("/v1/knowledge/graph/search", q="birthday")
+            out["semantic_status"] = (await c.get("/v1/semantic/status")).json()
+            out["context_info"] = (await c.get("/v1/context", params={"endpoint": key, "model": "llama3.2:3b"})).json()
+            dl = json.dumps((await c.get("/v1/downloads")).json())
+            out["downloads"] = json.loads(dl.replace(str(Path(td).resolve()), "STATE").replace(td, "STATE"))
         await svc.close()
     return {k: stable(v) for k, v in out.items()}
 

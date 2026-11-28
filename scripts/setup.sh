@@ -16,7 +16,7 @@ mkdir -p "$APP_SUPPORT"
 "$PY" -m venv "$APP_SUPPORT/venv"
 "$APP_SUPPORT/venv/bin/pip" install --quiet --upgrade pip
 "$APP_SUPPORT/venv/bin/pip" install --quiet -e "$ROOT/services/python[dev]"
-if ! "$APP_SUPPORT/venv/bin/python" -c "import jarvis_bridge, httpx, fastapi, uvicorn, pypdf; print('jarvis_bridge', jarvis_bridge.__version__, '+ pypdf', pypdf.__version__, 'OK')"; then
+if ! "$APP_SUPPORT/venv/bin/python" -c "import jarvis_bridge, httpx, fastapi, uvicorn, pypdf, jsonschema; print('jarvis_bridge', jarvis_bridge.__version__, '+ pypdf', pypdf.__version__, 'OK')"; then
   echo "ERROR: the Python environment is missing packages (see the error above)." >&2
   echo "Try:  \"$APP_SUPPORT/venv/bin/pip\" install -e \"$ROOT/services/python[dev]\"" >&2
   exit 1

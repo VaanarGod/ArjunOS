@@ -10,7 +10,7 @@ struct ComputerMenu: View {
         let ready = s?.computerConsented ?? false
         Menu {
             if !ready {
-                Button("Set up computer use…") { model.settingsSection = .computer; model.selection = .settings }
+                Button("Set up computer use…") { model.openSettings(.computer) }
             } else {
                 Button { model.computerMode = nil } label: { Label("Chat only", systemImage: model.computerMode == nil ? "checkmark" : "bubble.left") }
                 if (s?.computerBrowserEnabled ?? true) && (s?.computerDesktopEnabled ?? false) {
@@ -23,7 +23,7 @@ struct ComputerMenu: View {
                     Button { model.computerMode = "desktop" } label: { Label("Operate my Mac", systemImage: model.computerMode == "desktop" ? "checkmark" : "desktopcomputer") }
                 }
                 Divider()
-                Button("Computer settings…") { model.settingsSection = .computer; model.selection = .settings }
+                Button("Computer settings…") { model.openSettings(.computer) }
             }
         } label: {
             Label(title, systemImage: "cursorarrow.rays").font(.callout)

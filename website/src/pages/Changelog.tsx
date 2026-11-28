@@ -17,16 +17,23 @@ const released = [
   'Sandboxed terminal with an allow-list and Seatbelt for node',
   'Create files in the workspace folder (never overwrites)',
   'Rich answers — Markdown, tables, Copy on code, KaTeX math',
+  'Voice — push-to-talk, spoken replies, custom wake phrase and hands-free conversation (on-device)',
+  'Routines and notifications, including specialist-agent routines and delivery to WhatsApp',
+  'Specialist agents, Outputs gallery, “Built for you” suggestions, marketplace and import from other agents',
+  'Coding panes — Claude Code, Codex, OpenCode, Aider or the built-in agent in git worktrees, local models supported',
+  'Editable system prompt, project context files (AGENTS.md, CLAUDE.md) and a learned, correctable profile',
+  'Search across every chat, and ShareGPT export for your own fine-tuning',
+  'Pictures and scans go to models that can see; others get the text read on your Mac',
+  'WhatsApp gateway (off by default) and a native iPhone companion app over Wi-Fi or Tailscale',
+  'Use your Claude / ChatGPT subscription through the Claude Code or Codex app',
+  'Terminal backends: Docker and SSH; sandboxed multi-tool scripts',
 ]
 
 const next = [
-  'Computer use — Swift side not yet compiled and verified by the author',
-  'Voice (speech-to-text and text-to-speech)',
-  'Scheduled jobs and routines',
-  'Plugins and skills',
+  'Notarized builds (today the app is signed ad hoc for your own Mac)',
+  'iPhone app in the App Store (today: install it yourself from Xcode, free Apple ID)',
   'First-run setup wizard',
-  'Knowledge-base indexing of whole folders',
-  'Cloud providers (deliberately blocked today)',
+  'Real-model quality measurements for the new agent features',
 ]
 
 export default function Changelog() {

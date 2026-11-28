@@ -63,6 +63,7 @@ struct JarvisOSApp: App {
         .defaultSize(width: 1180, height: 780)
         .commands {
             CommandGroup(replacing: .newItem) { Button("New Chat") { delegate.model.newConversation() }.keyboardShortcut("n") }
+            CommandGroup(replacing: .appSettings) { OpenSettingsCommand(model: delegate.model) }
             CommandMenu("Assistant") {
                 Button("Show or Hide Floating Chat") { delegate.model.floating.toggleChat() }
                 Button(delegate.model.floating.petVisible ? "Hide Pet" : "Show Pet") { delegate.model.floating.togglePet() }
@@ -80,6 +81,14 @@ struct JarvisOSApp: App {
                 Button("Close Tab") { if let id = delegate.model.browser.selectedID { delegate.model.browser.closeTab(id) } }.keyboardShortcut("w", modifiers: [.command, .option])
             }
         }
+
+        // Settings: its own movable window, so opening it never replaces what the main window shows.
+        Window("Settings", id: "settings") {
+            SettingsWindowRoot()
+                .environment(delegate.model)
+        }
+        .defaultSize(width: 980, height: 700)
+        .windowResizability(.contentMinSize)
 
         MenuBarExtra {
             MenuBarContent().environment(delegate.model)

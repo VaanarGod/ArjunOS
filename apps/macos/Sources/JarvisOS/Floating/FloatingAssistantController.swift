@@ -351,8 +351,8 @@ final class FloatingAssistantController {
     // MARK: Actions shared by the pet's context menu, the menu bar and the mini chat
 
     func openMainWindow(section: NavSection? = nil, settings: SettingsSection? = nil) {
+        if let settings { model?.openSettings(settings); if section == nil { return } }      // Settings is its own window
         if let section { model?.selection = section }
-        if let settings { model?.settingsSection = settings }
         NotificationCenter.default.post(name: .arjunOpenMainWindow, object: nil)
     }
 }

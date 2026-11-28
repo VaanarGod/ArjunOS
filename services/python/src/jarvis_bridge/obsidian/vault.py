@@ -275,6 +275,9 @@ def discover_vaults(config_dirs: list | None = None) -> list:
     import json
     dirs = config_dirs if config_dirs is not None else [Path.home() / "Library/Application Support/obsidian", Path.home() / ".config/obsidian"]
     seen, out = set(), []
+    if config_dirs is None:                                    # Sentient OS keeps its knowledge base as a plain Markdown folder; it works as a vault as-is
+        sentient = Path.home() / "Sentient OS - Knowledge Base"
+        if sentient.is_dir(): seen.add(str(sentient)); out.append({"path": str(sentient), "name": sentient.name, "open": False, "kind": "sentient"})
     for d in dirs:
         try: data = json.loads((Path(d) / "obsidian.json").read_text(encoding="utf-8"))
         except (OSError, ValueError): continue

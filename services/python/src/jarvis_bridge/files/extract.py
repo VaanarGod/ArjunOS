@@ -210,7 +210,7 @@ def extract_pdf(data: bytes) -> tuple[str, str | None]:
     warn = []
     if total > MAX_PDF_PAGES: warn.append(f"Only the first {MAX_PDF_PAGES} of {total} pages were read.")
     if skipped: warn.append(f"{skipped} page(s) couldn't be read.")
-    if not pages: warn.append("No selectable text (this may be a scanned PDF; OCR isn't built in).")
+    if not pages: warn.append("No selectable text: this looks like a scanned PDF. ArjunOS can read scanned pages with text recognition (OCR) on this Mac.")
     return "\n\n".join(pages), (" ".join(warn) or None)
 
 

@@ -8,7 +8,7 @@ import json
 from dataclasses import dataclass
 from ..security.policy import PolicyEngine, ActionRequest, Decision, Verdict, Risk
 from ..security.untrusted import wrap_untrusted, screen
-from .client import MCPClient, ServerSpec, MCPError
+from .client import MCPClient, MCPClosed, MCPTimeout, ServerSpec, MCPError
 
 
 @dataclass
@@ -18,6 +18,29 @@ class ToolResult:
     is_error: bool = False
     flagged: bool = False
     raw: dict | None = None
+    plain: str = ""                    # the same text WITHOUT the untrusted fence (the caller decides how to cut and fence it)
+    lost: str = ""                     # "closed" | "timeout" when the connection failed during the call: whether the server acted is then unknown
+
+
+def extract_text(res: dict) -> str:
+    """Everything in a tools/call result a model can use as text: text blocks, embedded text resources, links, a note for images and audio it cannot see,
+    and the structured result when there is no text at all."""
+    parts = []
+    for c in (res.get("content") or []) if isinstance(res, dict) else []:
+        if not isinstance(c, dict): continue
+        t = c.get("type")
+        if t == "text": parts.append(str(c.get("text", "")))
+        elif t == "resource":
+            r = c.get("resource") if isinstance(c.get("resource"), dict) else {}
+            parts.append(r["text"] if isinstance(r.get("text"), str) else f"[binary resource {r.get('uri', '')} ({r.get('mimeType', '')}) not shown]")
+        elif t == "resource_link": parts.append(f"[link: {c.get('uri', '')}]")
+        elif t in ("image", "audio"): parts.append(f"[{t} ({c.get('mimeType', '')}) not shown]")
+    text = "\n".join(p for p in parts if p)
+    sc = res.get("structuredContent") if isinstance(res, dict) else None
+    if not text.strip() and sc is not None:
+        try: text = json.dumps(sc, ensure_ascii=False)
+        except (TypeError, ValueError): text = str(sc)
+    return text
 
 
 def tool_id(server: str, tool: str) -> str:
@@ -55,13 +78,14 @@ class MCPBridge:
         except MCPError as e:
             self.policy.audit.record(actor=actor, agent_id=agent_id, tool_id=req.tool_id, decision="allow",
                                      outcome="error", detail={"error": str(e)})
-            return ToolResult(d, text=f"tool error: {e}", is_error=True)
-        text = "\n".join(c.get("text", "") for c in res.get("content", []) if isinstance(c, dict) and c.get("type") == "text")
+            lost = "closed" if isinstance(e, MCPClosed) else "timeout" if isinstance(e, MCPTimeout) else ""
+            return ToolResult(d, text=f"tool error: {e}", is_error=True, plain=f"tool error: {e}", lost=lost)
+        text = extract_text(res)
         flagged = screen(text).suspicious
         self.policy.audit.record(actor=actor, agent_id=agent_id, tool_id=req.tool_id, decision="allow",
                                  outcome="error" if res.get("isError") else "ok",
                                  detail={"flagged_injection": flagged, "result_chars": len(text)})
-        return ToolResult(d, text=wrap_untrusted(req.tool_id, text), is_error=bool(res.get("isError")), flagged=flagged, raw=res)
+        return ToolResult(d, text=wrap_untrusted(req.tool_id, text), is_error=bool(res.get("isError")), flagged=flagged, raw=res, plain=text)
 
 
 # ------------------------------------------------------------------ config import

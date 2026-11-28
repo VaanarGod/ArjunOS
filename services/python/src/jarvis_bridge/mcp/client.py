@@ -175,8 +175,10 @@ class HttpTransport:
 # ------------------------------------------------------------------ client
 class MCPClient:
     def __init__(self, spec: ServerSpec, *, net_policy: NetPolicy = NetPolicy(), request_timeout: float = 30.0,
-                 http_transport=None, on_notification: Callable[[str, dict], None] | None = None):
+                 http_transport=None, on_notification: Callable[[str, dict], None] | None = None, init_timeout: float = 15.0):
         self.spec, self.net_policy, self.request_timeout = spec, net_policy, request_timeout
+        self.init_timeout = init_timeout                      # `npx -y` / `uvx` may download the package on first start, which takes much longer than 15 s
+        self.instructions: str = ""                           # the server's own guidance for models, from its initialize reply
         self.state = State.DISCONNECTED
         self.logs: deque = deque(maxlen=500)
         self.server_info: dict = {}
@@ -203,18 +205,24 @@ class MCPClient:
             await self._t.start()
             res = await self.request("initialize", {
                 "protocolVersion": PROTOCOL_VERSION, "capabilities": {},
-                "clientInfo": {"name": "jarvis-os", "version": "0.1.0"}}, timeout=15.0)
+                "clientInfo": {"name": "jarvis-os", "version": "0.1.0"}}, timeout=self.init_timeout)
             ver = res.get("protocolVersion")
             if ver not in SUPPORTED_VERSIONS:
                 raise MCPError(f"server negotiated unsupported protocol version {ver!r}")
             self.protocol_version, self.capabilities = ver, res.get("capabilities") or {}
             self.server_info = res.get("serverInfo") or {}
+            ins = res.get("instructions")
+            self.instructions = ins.strip()[:4000] if isinstance(ins, str) else ""
             if isinstance(self._t, HttpTransport): self._t.protocol_version = ver
             await self.notify("notifications/initialized")
             self.state = State.READY
         except Exception as e:
-            self.state, self.last_error = State.FAILED, redact_text(str(e))
+            msg = str(e)
+            tail = " | ".join(x for x in list(self.logs)[-4:] if x)                 # what the server itself printed (already redacted): usually the real reason
+            if tail and isinstance(e, (MCPTimeout, MCPClosed)): msg = f"{msg}. The server said: {tail[:400]}"
+            self.state, self.last_error = State.FAILED, redact_text(msg)
             await self.close(); self.state = State.FAILED
+            if msg != str(e): raise type(e)(self.last_error) from e
             raise
 
     async def close(self) -> None:
@@ -227,6 +235,13 @@ class MCPClient:
 
     async def reconnect(self) -> None:
         await self.close(); self.state = State.DISCONNECTED; await self.connect()
+
+    @property
+    def alive(self) -> bool:
+        """True while the connection can carry a request (the process is still up, or the HTTP session is open)."""
+        if self.state is not State.READY or self._t is None: return False
+        proc = getattr(self._t, "proc", None)
+        return not (proc is not None and proc.returncode is not None)
 
     # ---- JSON-RPC ----
     def _dispatch(self, msg: dict) -> None:

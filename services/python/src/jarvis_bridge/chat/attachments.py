@@ -33,6 +33,8 @@ class AttachmentContext:
     uses: list              # FileUse per text file
     images_by_message: dict # message index -> tuple of base64 images kept
     dropped_images: int
+    read_as_text: int = 0   # pictures given to a model that can't see them, used through their recognised text instead
+    unread: int = 0         # pictures with no recognised text that a non-vision model could not use
 
 
 def _clean_name(name: str) -> str:
@@ -89,17 +91,27 @@ def select_excerpts(text: str, alloc: int, query: str) -> tuple:
     return "".join(out).strip(), True
 
 
-def build_attachment_context(messages: list, query: str, budget: int) -> AttachmentContext:
+def build_attachment_context(messages: list, query: str, budget: int, *, vision: bool | None = None) -> AttachmentContext:
+    """vision: whether the chosen model can see pictures (None = unknown: pictures are sent). A model that can't see them gets
+    the text recognised from them on the Mac instead (Apple Vision OCR, done by the app), quietly; nothing is refused."""
     texts: list = []          # (order, name, kind, text, warning)
     images_by_message: dict = {}
-    img_seen = dropped = 0
+    img_seen = dropped = as_text = unread = 0
     for mi in range(len(messages) - 1, -1, -1):          # newest message first
         for a in messages[mi].attachments or ():
-            if a.get("kind") == "image" and a.get("image_b64"):
-                if img_seen < MAX_IMAGES: images_by_message.setdefault(mi, []).append(a["image_b64"]); img_seen += 1
-                else: dropped += 1
-            elif a.get("text"):
-                texts.append((len(texts), _clean_name(a.get("name", "")), a.get("kind", "text"), a["text"], a.get("note")))
+            pics = [p for p in ([a.get("image_b64")] + list(a.get("page_images") or [])) if p]
+            is_picture = a.get("kind") == "image"
+            if pics and vision is not False:
+                for p in pics:
+                    if img_seen < MAX_IMAGES: images_by_message.setdefault(mi, []).append(p); img_seen += 1
+                    else: dropped += 1
+                if is_picture: continue                    # its recognised text would only repeat what the model sees
+            elif pics:
+                if a.get("text"): as_text += 1
+                else: unread += 1; continue
+            if a.get("text"):
+                note = a.get("note") or ("read as text from the picture" if is_picture else None)
+                texts.append((len(texts), _clean_name(a.get("name", "")), "image (text recognised on the Mac)" if is_picture else a.get("kind", "text"), a["text"], note))
     # fair allocation ("water-filling"): small files keep everything, leftover goes to the big ones
     alloc: dict = {}
     remaining, order = budget, sorted(texts, key=lambda t: len(t[3]))
@@ -114,4 +126,4 @@ def build_attachment_context(messages: list, query: str, budget: int) -> Attachm
         if excerpted: head += f" — EXCERPTS ONLY: about {len(body):,} of {len(text):,} characters shown, chosen for relevance to the question"
         if note: head += f" — {note}"
         blocks.append(wrap_untrusted(f"file:{name}", head + "\n" + body))
-    return AttachmentContext(blocks, uses, {k: tuple(v) for k, v in images_by_message.items()}, dropped)
+    return AttachmentContext(blocks, uses, {k: tuple(v) for k, v in images_by_message.items()}, dropped, as_text, unread)

@@ -14,4 +14,142 @@ Each keeps its own license, copyright notices and trademarks.
 Python dependency: pypdf (BSD-3-Clause) reads PDF text.
 Bundled in the app (offline): KaTeX (MIT, Khan Academy and contributors) and marked (MIT, MarkedJS) for markdown/math rendering; see apps/macos/Web/LICENSES.txt.
 
+Downloaded on request (never bundled; each is fetched only after the user agrees in the app, and keeps its own license):
+  nomic-embed-text (Apache-2.0, Nomic AI): embedding model for semantic search, pulled through the user's local Ollama.
+  Vision models for scanned pages, pulled through the user's local Ollama: Qwen2.5-VL 7B (Apache-2.0, Alibaba Qwen),
+  Qwen2.5-VL 3B (Qwen Research License: non-commercial use only), Llama 3.2 Vision 11B (Llama 3.2 Community License, Meta).
+  Apple Vision (VNRecognizeTextRequest) is part of macOS and is used through Apple's public API.
+  Voice (each downloaded only with consent, run as a separate program, never linked or bundled):
+    sherpa-onnx v2.0.3 osx-arm64 (Apache-2.0, k2-fsa / Next-gen Kaldi) runs the speech models below;
+    OpenAI Whisper base.en weights (MIT), as sherpa-onnx ONNX export or the whisper.cpp ggml file (whisper.cpp: MIT, ggml-org);
+    NVIDIA Parakeet TDT 0.6B v2, 8-bit ONNX export by the sherpa-onnx authors (CC-BY-4.0, NVIDIA; attribution: "parakeet-tdt-0.6b-v2 by NVIDIA");
+    Piper voice en_US-libritts_r-medium (Piper: MIT, rhasspy; voice trained on LibriTTS-R, CC-BY-4.0) with espeak-ng data (GPL-3.0, shipped
+    inside the voice archive and used only by the separate sherpa-onnx program).
+  Apple Speech (SFSpeechRecognizer, on-device) and AVSpeechSynthesizer are part of macOS.
+  The full list, with each item's license, is shown in Settings → Downloads (services/python/src/jarvis_bridge/downloads/catalog.py).
+
 Third-party names are used for identification only and do not imply endorsement.
+
+----------------------------------------------------------------------
+Sentient OS (AGPL-3.0-only)
+https://github.com/Sentient-OS-Labs/sentient-os   (commit 9e2f6c6, Nov 2026)
+
+The package services/python/src/jarvis_bridge/knowledge/ is a Python port and adaptation of
+parts of Sentient OS's on-device ingestion design and Swift sources: the iMessage and Files
+readers (typedstream body decoder, chat filters, byte-budgeted conversation windows,
+AddressBook name resolution, WAL-safe database copies, folder pruning / reject / cap rules),
+the triage contract and PII backstop, the resumable high-water-mark / floor pointer scheme,
+and the knowledge-base shape rules. Each derived file carries an SPDX header and names the
+Sentient OS source it follows. The AGPL-3.0 text is in LICENSES/AGPL-3.0.txt.
+
+Added in the second integration (Apple Notes, WhatsApp, background scheduling): notes.py follows Sources/NotesSource.swift (gzip + protobuf body decoding,
+locked/deleted note rules); whatsapp.py follows Sources/WhatsAppSource.swift and Ingestion/Connectors/ChatConnectors.swift (session whitelist with NULL guards,
+LID-name validation, per-chat opt-in); schedule.py follows the behaviour of Ingestion/ProcessingCoordinator.swift and PipelineActivity.swift (durable pause, no
+auto-started first analysis). Each carries an SPDX header. The Unicode time-zone data shipped in the Sentient archive is NOT used.
+The Swift screen apps/macos/Sources/JarvisOS/Vault/PersonalKnowledgeView.swift is original ArjunOS code that talks to the bridge and is marked AGPL-3.0-only
+because it ships with, and presents, the AGPL-licensed knowledge package.
+
+Because those files are AGPL-3.0-only, a distributed ArjunOS build that includes them
+(for example the .app / DMG, which bundles the bridge) must be offered under AGPL-3.0,
+including its complete corresponding source. Sentient OS Labs also offers commercial
+licenses (see LICENSING.md in their repository) as an alternative.
+----------------------------------------------------------------------
+
+----------------------------------------------------------------------
+Odysseus (AGPL-3.0-only)
+https://github.com/odysseus-dev/odysseus   (commit 22f937c, Nov 2026)
+
+The package services/python/src/jarvis_bridge/workspace/ and the Swift files under
+apps/macos/Sources/JarvisCore/Workspace/ and apps/macos/Sources/JarvisOS/Workspace/ port and adapt
+parts of Odysseus, the self-hosted AI workspace. Each derived file carries an SPDX header and names
+the Odysseus source it follows:
+  cloud/presets.py              routes/webhook/webhook_routes.py (KNOWN_PROVIDERS), src/llm_core.py (_detect_provider)
+  cloud/anthropic.py            src/llm_core.py (Anthropic payload, headers, temperature rule, streaming parser)
+  cloud/service.py              routes/model_routes.py, src/endpoint_resolver.py (user-added hosted endpoints)
+  cloud/secrets.py              src/api_key_manager.py (per-provider keys; ArjunOS uses the macOS Keychain)
+  learning/memory_extract.py    services/memory/memory_extractor.py (prompts, evidence check, de-duplication; copied)
+  learning/memory.py            services/memory/memory_extractor.py extract_and_store (adapted to the ArjunOS MemoryStore)
+  learning/skill_format.py      services/memory/skill_format.py (copied unchanged)
+  learning/skills.py            services/memory/skills.py, services/memory/skill_extractor.py, services/skills/evaluation.py
+  learning/service.py           Odysseus post-response memory/skill hooks and skill audit loop
+  arena/personas.py             src/preset_manager.py (built-in presets copied), routes/preset_routes.py, persona memory prompts
+  arena/group.py                static/js/group.js (group etiquette, turn order), src/ai_interaction.py (debate rounds)
+  arena/compare.py              routes/compare/compare_routes.py, static/js/compare (blind panes, vote, scoreboard, synthesis)
+  research/engine.py            src/deep_research.py (IterResearch loop and prompts; copied, model/search/fetch wired to ArjunOS)
+  research/navigator.py         src/research_navigator.py (copied; DuckDuckGo search and a guarded fetcher, no private browser)
+  research/utils.py             src/research_utils.py, src/goal_based_extractor.py, src/prompt_security.py (copied)
+  research/service.py           services/research/research_handler.py, routes/research/research_routes.py
+  research/fetch.py             replaces src/search/content.py fetch_webpage_content (same result shape)
+  cookbook/fit.py               services/hwfit/fit.py (hardware-fit scoring and ranking; copied)
+  cookbook/models.py            services/hwfit/models.py (memory and quantization model; copied, catalog swapped)
+  cookbook/hardware.py          services/hwfit/hardware.py (Apple Silicon probe; copied, Mac-only)
+  cookbook/catalog.py           routes/cookbook_routes.py _OLLAMA_FALLBACK_LIBRARY (family list)
+  cookbook/routes.py            routes/hwfit_routes.py (system and ranked models)
+  notes/markdown.py             core/notes_markdown.py (copied unchanged)
+  notes/store.py, routes.py     routes/note/note_routes.py, core/note_versions.py (single user, JSON file)
+  documents/protocol.py         src/agent_tools/document_tools.py (FIND/REPLACE and SUGGEST parsing, exact-match rules; copied),
+                                src/agent_loop.py (document editing prompt)
+  documents/store.py, routes.py routes/document/document_routes.py (library, versions, restore)
+  mail/odysseus.py              routes/email/email_helpers.py (header decoding, Sent/Drafts detection, reply extraction,
+                                summary and reply prompts, style mechanics, heuristic urgency triage; copied)
+  mail/mailbox.py               routes/email/email_helpers.py, routes/email/email_routes.py (IMAP/SMTP list, read, flags,
+                                drafts, send; one account, password in the macOS Keychain)
+  mail/service.py, routes.py    src/builtin_actions.py (urgency triage prompt and guards), routes/email/email_routes.py
+                                (summarize, ai-reply)
+  companion/pairing.py          companion/pairing.py (host validation, LAN address discovery, pairing payload, chat-scoped
+                                one-time tokens; copied and adapted, hashed with SHA-256 instead of bcrypt)
+  companion/server.py           companion/routes.py (ping, info, models, bearer-token scope) plus a chat endpoint and web page
+  companion/service.py, routes.py  companion/routes.py POST /pair (minting moved into the Mac app)
+  calendar/parse.py             src/tools/calendar.py (_normalize_local_event_times, _explicit_calendar_time; copied) and the
+                                manage_calendar schema in src/tool_schemas.py (extraction prompt); events are saved to
+                                the Mac Calendar and Reminders apps instead of Odysseus's CalDAV store
+  textutil.py                   src/text_helpers.py (strip_think, simplified)
+The AGPL-3.0 text is in LICENSES/AGPL-3.0.txt. As with the Sentient OS code above, a distributed
+ArjunOS build that includes these files must be offered under AGPL-3.0 with its complete source.
+----------------------------------------------------------------------
+
+----------------------------------------------------------------------
+Hermes Agent (MIT)
+https://github.com/NousResearch/hermes-agent   (commit 5688461d, Nov 2026)
+Copyright (c) 2025 Nous Research. The MIT license text is in LICENSES/MIT-hermes-agent.txt.
+
+The following ArjunOS files copy or adapt Hermes Agent code; each carries an SPDX header and names its source:
+  services/python/src/jarvis_bridge/studio/contextfiles.py   agent/prompt_builder.py, agent/context_file_sources.py (AGENTS.md / CLAUDE.md /
+                                                             .hermes.md / .cursorrules discovery, priority, frontmatter, per-file status)
+  services/python/src/jarvis_bridge/studio/history.py        persistence/sqlite/conversation/_store/search.py (FTS5 query sanitiser, any-term
+                                                             relaxation), tools/session_search_tool.py, agent/trajectory.py (ShareGPT JSONL)
+  services/python/src/jarvis_bridge/studio/progtools.py      tools/code_execution_rpc.py, tools/code_execution_tool.py (RPC tool stubs)
+  services/python/src/jarvis_bridge/studio/backends.py       tools/environments/docker.py, tools/environments/ssh.py (hardening flags)
+  services/python/src/jarvis_bridge/studio/importers.py      hermes_cli/setup_agent_import.py (which agents and folders are detected) and the
+                                                             described behaviour of its agent-importers plugin
+  services/python/src/jarvis_bridge/studio/whatsapp.py       plugins/platforms/whatsapp/adapter.py, gateway/platforms/whatsapp_common.py
+  services/python/src/jarvis_bridge/studio/whatsapp_bridge/bridge.mjs   scripts/whatsapp-bridge/bridge.js, allowlist.js, bridge_auth.js
+  services/python/src/jarvis_bridge/studio/usermodel.py      idea only: the Honcho user-modelling memory provider (local-only rewrite)
+  services/python/src/jarvis_bridge/studio/prompt.py         the default system prompt follows the style of agent/prompt_builder.py
+                                                             DEFAULT_AGENT_IDENTITY (rewritten text)
+The WhatsApp bridge downloads, only with the user's consent, @whiskeysockets/baileys (MIT) and pino (MIT) from npm into
+ArjunOS's state folder. WhatsApp-Web bridges are unofficial; WhatsApp is a trademark of its owner. Not affiliated.
+----------------------------------------------------------------------
+
+----------------------------------------------------------------------
+Dodaios (Apache-2.0)
+https://github.com/Dodaios/Dodaios   (commit 057ded4, version 5.7.0, Nov 2026)
+Copyright 2026 Ruben Lütke and the Dodaios contributors. Used under the Apache License, Version 2.0 (LICENSES/Apache-2.0.txt).
+Dodaios's own NOTICE file is reproduced in LICENSES/NOTICE-dodaios.txt. (That NOTICE says 5.7.0 and later are MIT; the
+LICENSE file in the same checkout is Apache-2.0, so ArjunOS follows the stricter Apache-2.0 terms.) The Dodaios name and
+branding are not used in the app. Its control-api skill was NOT copied or used.
+
+ArjunOS files that copy or adapt Dodaios code (each carries an SPDX header and names its source); changes were made to all:
+  services/python/src/jarvis_bridge/studio/coding.py         dodaios/workspace/agents.py (coding-agent registry), dodaios/agent_chat/runner_cli/
+                                                             {claude,codex,opencode}.py (headless argv), dodaios/agentic_ide/git_ops.py and
+                                                             git_changes.py (worktree per agent, info/exclude, commit, push, PR via gh)
+  services/python/src/jarvis_bridge/studio/cliproviders.py   dodaios/agent_chat/runner_cli/claude.py, claude_stream.py, codex.py
+  services/python/src/jarvis_bridge/studio/builtforyou.py    dodaios/self_build/miner.py (thresholds, clustering), dodaios/self_build/undo.py
+  services/python/src/jarvis_bridge/studio/marketplace.py    dodaios/marketplace/community_source.py, community_install.py (catalog format)
+  services/python/src/jarvis_bridge/studio/specialists.py    dodaios/agents/registry.py (idea)
+  services/python/src/jarvis_bridge/studio/outputs.py        dodaios/artifacts (idea)
+  apps/macos/Sources/JarvisCore/Studio/WakePhrase.swift      dodaios/speech/wake_phrase.py, dodaios/core/wake_constants.py (Swift port)
+  apps/macos/Sources/JarvisOS/Studio/CodingScreen.swift      Dodaios agentic IDE (UI rewritten in SwiftUI)
+The community catalog (https://dodaios.github.io/marketplace/index.json by default) is fetched only after the user allows
+it; its entries are third-party content under their own licenses.
+----------------------------------------------------------------------

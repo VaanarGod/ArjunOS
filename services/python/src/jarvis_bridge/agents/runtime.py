@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio, time, uuid
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Awaitable, Callable
+from typing import AsyncIterator, Callable
 from ..inference.base import ChatMessage, ProviderError
 from ..security.policy import PolicyEngine, ExecutionBudget
 from ..security.redact import redact_text

@@ -24,6 +24,7 @@
     "why": {
       "confidence": 1.0,
       "conflicts_with": null,
+      "keyword": true,
       "lexical": 1.0,
       "project": null,
       "recency": 0.0,

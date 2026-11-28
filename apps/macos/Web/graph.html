@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Notes are the user's own text: no network, no remote anything, scripts only from the bundled files. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src 'unsafe-inline'; img-src data:;">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knowledge map</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; -webkit-user-select: none; user-select: none; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #labels { cursor: grab; outline: none; touch-action: none; }
+  #note { display: none; position: absolute; left: 0; right: 0; top: 45%; text-align: center; color: rgba(255,255,255,.7); font: 13px -apple-system, system-ui, sans-serif; padding: 0 24px; }
+</style>
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+<canvas id="labels" tabindex="0" role="img" aria-label="Interactive 3D map of your knowledge base. Use the search and the list beside it for keyboard and screen reader access."></canvas>
+<div id="note"></div>
+<script src="graph-core.js"></script>
+<script src="graph.js"></script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only. ArjunOS remote chat for paired phones (Odysseus companion port). -->
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#101014">
+<link rel="manifest" href="/manifest.json">
+<title>ArjunOS</title>
+<style>
+  :root{color-scheme:dark;--bg:#101014;--card:#1b1b22;--line:#2c2c36;--fg:#ececf1;--dim:#9a9aa8;--accent:#7c9cff}
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.45 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--fg);height:100dvh;display:flex;flex-direction:column}
+  header{display:flex;gap:8px;align-items:center;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;border-bottom:1px solid var(--line)}
+  header b{flex:1}
+  select,button,textarea,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px}
+  select{padding:6px 8px;max-width:55vw}
+  button{padding:8px 14px;cursor:pointer}
+  button.primary{background:var(--accent);color:#0c0c10;border:none;font-weight:600}
+  #log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .m{max-width:88%;padding:10px 12px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word}
+  .user{align-self:flex-end;background:var(--accent);color:#0c0c10}
+  .assistant{align-self:flex-start;background:var(--card);border:1px solid var(--line)}
+  .err{align-self:center;color:#ff8a80;font-size:14px}
+  form{display:flex;gap:8px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);border-top:1px solid var(--line)}
+  textarea{flex:1;resize:none;padding:10px;height:46px;max-height:30vh}
+  #pair{margin:auto;max-width:420px;padding:24px;text-align:center}
+  #pair input{width:100%;padding:10px;margin:12px 0}
+  .dim{color:var(--dim);font-size:14px}
+</style></head>
+<body>
+<div id="pair" hidden>
+  <h2>Pair with ArjunOS</h2>
+  <p class="dim">On your Mac, open Settings → Remote access, pair a device, and scan the code with this phone's camera. Or paste the token here.</p>
+  <input id="tok" placeholder="arj_…" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button class="primary" id="save">Connect</button>
+  <p class="dim" id="perr"></p>
+</div>
+<header id="top" hidden><b>ArjunOS</b><select id="model"></select><button id="new" title="New chat">New</button></header>
+<div id="log" hidden></div>
+<form id="f" hidden><textarea id="q" placeholder="Message" rows="1"></textarea><button class="primary" id="send">Send</button></form>
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var m = /(?:^#|&)t=(arj_[A-Za-z0-9_-]{20,})/.exec(location.hash);
+  if (m) { localStorage.setItem("arjun.token", m[1]); history.replaceState(null, "", "/"); }
+  var token = localStorage.getItem("arjun.token");
+  var history_ = []; try { history_ = JSON.parse(localStorage.getItem("arjun.chat") || "[]"); } catch (e) {}
+  var busy = false;
+
+  function api(path, opts){
+    opts = opts || {}; opts.headers = Object.assign({"Authorization": "Bearer " + token}, opts.headers || {});
+    return fetch(path, opts).then(function(r){
+      if (r.status === 401) { localStorage.removeItem("arjun.token"); showPair("That pairing was removed or is invalid. Pair again."); throw new Error("unauthorized"); }
+      return r;
+    });
+  }
+  function showPair(msg){ $("pair").hidden = false; ["top","log","f"].forEach(function(i){ $(i).hidden = true; }); $("perr").textContent = msg || ""; }
+  function bubble(role, text){ var d = document.createElement("div"); d.className = "m " + role; d.textContent = text; $("log").appendChild(d); $("log").scrollTop = 1e9; return d; }
+  function render(){ $("log").textContent = ""; history_.forEach(function(x){ bubble(x.role, x.content); }); }
+  function save(){ localStorage.setItem("arjun.chat", JSON.stringify(history_.slice(-60))); }
+
+  function start(){
+    $("pair").hidden = true; ["top","log","f"].forEach(function(i){ $(i).hidden = false; });
+    render();
+    api("/api/companion/models").then(function(r){ return r.json(); }).then(function(d){
+      var sel = $("model"); sel.textContent = "";
+      var last = localStorage.getItem("arjun.model");
+      (d.models || []).forEach(function(x){
+        var o = document.createElement("option"); o.value = x.ref; o.textContent = x.id + (x.local ? "" : " · cloud"); if (x.ref === last) o.selected = true; sel.appendChild(o);
+      });
+      if (!sel.options.length) bubble("err", "No models are running on your Mac right now.");
+    }).catch(function(){});
+  }
+
+  $("model").onchange = function(){ localStorage.setItem("arjun.model", this.value); };
+  $("new").onclick = function(){ history_ = []; save(); render(); };
+  $("save").onclick = function(){
+    var t = $("tok").value.trim();
+    if (!/^arj_[A-Za-z0-9_-]{20,}$/.test(t)) { $("perr").textContent = "That doesn't look like an ArjunOS token."; return; }
+    token = t; localStorage.setItem("arjun.token", t);
+    api("/api/companion/ping").then(function(r){ if (r.ok) start(); }).catch(function(){});
+  };
+  $("q").addEventListener("keydown", function(e){ if (e.key === "Enter" && !e.shiftKey && !e.isComposing && window.matchMedia("(pointer:fine)").matches) { e.preventDefault(); $("f").requestSubmit(); } });
+  $("f").onsubmit = function(e){
+    e.preventDefault();
+    var text = $("q").value.trim(); if (!text || busy) return;
+    var model = $("model").value; if (!model) { bubble("err", "Pick a model first."); return; }
+    $("q").value = ""; busy = true; $("send").disabled = true;
+    history_.push({role: "user", content: text}); bubble("user", text); save();
+    var out = bubble("assistant", "…"), acc = "";
+    api("/api/companion/chat", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({model: model, messages: history_.slice(-40)})})
+      .then(function(r){
+        if (!r.ok) return r.json().then(function(j){ throw new Error(j.detail || j.error || ("HTTP " + r.status)); });
+        var reader = r.body.getReader(), dec = new TextDecoder(), buf = "";
+        function pump(){
+          return reader.read().then(function(x){
+            if (x.done) return;
+            buf += dec.decode(x.value, {stream: true});
+            var parts = buf.split("\n\n"); buf = parts.pop();
+            parts.forEach(function(p){
+              if (p.indexOf("data: ") !== 0) return;
+              var ev; try { ev = JSON.parse(p.slice(6)); } catch (err) { return; }
+              if (ev.delta) { acc += ev.delta; out.textContent = acc.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim() || "…"; $("log").scrollTop = 1e9; }
+              if (ev.error) throw new Error(ev.error);
+            });
+            return pump();
+          });
+        }
+        return pump();
+      })
+      .then(function(){ var clean = acc.replace(/<think>[\s\S]*?<\/think>/g, "").trim(); history_.push({role: "assistant", content: clean}); out.textContent = clean; save(); })
+      .catch(function(err){ out.remove(); if (err.message !== "unauthorized") bubble("err", err.message); })
+      .finally(function(){ busy = false; $("send").disabled = false; });
+  };
+
+  if (token) start(); else showPair();
+})();
+</script>
+</body></html>

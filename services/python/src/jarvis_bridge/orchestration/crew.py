@@ -179,7 +179,7 @@ class CrewInput:
     hint_images: bool = False
 
     @property
-    def needs_vision(self) -> bool: return bool(self.images_b64) or (self.hint_images and not self.text)
+    def needs_vision(self) -> bool: return False         # no dedicated vision model: pictures go to a worker that can see them, else their recognised text is used
 
 
 @dataclass
@@ -435,7 +435,8 @@ class CrewEngine:
             for name in sub.inputs:                                                # the files themselves, so questions can be answered from the source
                 inp = run.inputs[name]
                 if inp.text.strip(): atts.append({"name": name, "kind": inp.kind if inp.kind != "image" else "text", "text": inp.text, "note": inp.note})
-                atts += [{"name": f"{name} p{k + 1}", "kind": "image", "image_b64": b} for k, b in enumerate(inp.images_b64[:3])]
+                if getattr(self.models.get(ref), "vision", False):
+                    atts += [{"name": f"{name} p{k + 1}", "kind": "image", "image_b64": b} for k, b in enumerate(inp.images_b64[:3])]
         messages = [ChatMessage("system", system), *context, *hist, ChatMessage("user", text, attachments=tuple(atts))]
         out = []
         try:
@@ -662,10 +663,13 @@ class _Run:
         parts = []          # (label, attachments)
         for name in sub.inputs:
             inp = self.inputs[name]
-            for g in range(0, len(inp.images_b64), 3):
+            sees = bool(getattr(self.e.models.get(sub.ref), "vision", False))
+            for g in (range(0, len(inp.images_b64), 3) if sees else ()):         # a worker whose model can't see pictures reads the recognised text below
                 grp = inp.images_b64[g:g + 3]
                 parts.append((f"{name}, pages {g + 1}–{g + len(grp)}",
                               [{"name": f"{name} p{g + k + 1}", "kind": "image", "image_b64": b} for k, b in enumerate(grp)]))
+            if not sees and inp.images_b64 and not inp.text.strip():
+                parts.append((f"{name}", [{"name": name, "kind": "text", "text": "(This file is a picture or scan with no readable text. Say so briefly.)"}]))
             for k, ch in enumerate(chunk_text(inp.text, chunk_chars)):
                 parts.append((f"{name}, section {k + 1}", [{"name": f"{name} (section {k + 1})", "kind": inp.kind if inp.kind != "image" else "text",
                                                             "text": ch, "note": inp.note}]))

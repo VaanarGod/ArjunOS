@@ -62,7 +62,7 @@ struct DraftChip: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(draft.name).font(.callout).lineLimit(1).truncationMode(.middle)
                 switch draft.state {
-                case .reading: Text("Reading…").font(.caption2).foregroundStyle(.secondary)
+                case .reading: Text(draft.progress ?? "Reading…").font(.caption2).foregroundStyle(.secondary)
                 case .failed(let m): Text(m).font(.caption2).foregroundStyle(Color.orange).lineLimit(3).help(m)
                 case .ready:
                     if let note = draft.attachment?.note { Text(note).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }

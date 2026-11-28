@@ -1,0 +1,37 @@
+{
+  "all_sources": {
+    "chars": {
+      "files": 7055,
+      "knowledge": 2116,
+      "page": 5644,
+      "vault": 2116
+    },
+    "history_limit": null,
+    "num_ctx": 8192,
+    "reduced": {
+      "files": [
+        12000,
+        7055
+      ],
+      "knowledge": [
+        3000,
+        2116
+      ],
+      "page": [
+        16000,
+        5644
+      ],
+      "vault": [
+        6000,
+        2116
+      ]
+    },
+    "window": 8192
+  },
+  "cap": 8192,
+  "context_length": 8192,
+  "model": "llama3.2:3b",
+  "num_ctx": 8192,
+  "room_chars": 16934,
+  "window": 8192
+}

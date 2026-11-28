@@ -16,7 +16,12 @@ struct MemoryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Memory").font(.largeTitle.bold())
+                HStack {
+                    Text("Memory").font(.largeTitle.bold())
+                    Spacer()
+                    Button { model.openSettings(.memory) } label: { Label("Memory & learning settings…", systemImage: "gearshape") }
+                        .help("Automatic memory, learned skills and the profile learned from your chats")
+                }
                 Text("Say “remember …” in any chat and \(model.assistantName) writes a note here. Relevant notes are used automatically when they match what you ask. Everything is stored on this Mac.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 searchField
@@ -136,32 +141,34 @@ struct TasksView: View {
                     }
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading).liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                Text("Scheduled jobs, downloads and indexing monitors are not implemented yet.").font(.caption).foregroundStyle(.secondary)
+                RoutinesSection().padding(.top, 18)
             }
             .padding(24).frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
     }
 }
 
-// MARK: System
-struct SystemView: View {
+// MARK: System (now a section of Settings → Diagnostics & system)
+
+/// Engines, MCP servers, web search, the provider scan log and the bridge's stderr. Read-only; nothing here is estimated.
+struct SystemCards: View {
     @Environment(AppModel.self) private var model
     @State private var tail: [String] = []
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("System").font(.largeTitle.bold())
-                BridgeBadge()
-                card("Engines", model.providers.isEmpty ? "None probed yet." : model.providers.map { "\($0.kind) @ \($0.key): \($0.status)" }.joined(separator: "\n"))
-                card("MCP servers", model.mcpServers.isEmpty ? "None configured." : model.mcpServers.map { "\($0.name): \($0.error == nil ? $0.state : "file error")" }.joined(separator: "\n"))
-                card("Web search", searchSummary)
-                card("Provider scan log", model.scanLog.isEmpty ? "No scan yet." : model.scanLog.joined(separator: "\n"))
-                card("Bridge diagnostics (stderr)", tail.isEmpty ? "Empty." : tail.suffix(30).joined(separator: "\n"))
-                Button("Refresh") { Task { await model.refreshAll(); await model.refreshMCP(); await model.refreshSettings(); tail = await model.supervisor.diagnosticsTail() } }
-                Text("CPU/GPU/energy metrics and token-cost dashboards are not implemented; nothing here is estimated or invented.").font(.caption).foregroundStyle(.secondary)
+        SettingsGroup("System", footer: "CPU/GPU/energy metrics and token-cost dashboards are not implemented; nothing here is estimated or invented.") {
+            SettingBlock {
+                VStack(alignment: .leading, spacing: 12) {
+                    card("Engines", model.providers.isEmpty ? "None probed yet." : model.providers.map { "\($0.kind) @ \($0.key): \($0.status)" }.joined(separator: "\n"))
+                    card("MCP servers", model.mcpServers.isEmpty ? "None configured." : model.mcpServers.map { "\($0.name): \($0.error == nil ? $0.state : "file error")" }.joined(separator: "\n"))
+                    card("Web search", searchSummary)
+                    card("Provider scan log", model.scanLog.isEmpty ? "No scan yet." : model.scanLog.joined(separator: "\n"))
+                    card("Bridge diagnostics (stderr)", tail.isEmpty ? "Empty." : tail.suffix(30).joined(separator: "\n"))
+                    Button("Refresh") { Task { await model.refreshAll(); await model.refreshMCP(); await model.refreshSettings(); tail = await model.supervisor.diagnosticsTail() } }
+                        .buttonStyle(GlassButtonStyle())
+                }
             }
-            .padding(24).frame(maxWidth: 860).frame(maxWidth: .infinity)
-        }.task { tail = await model.supervisor.diagnosticsTail() }
+        }
+        .task { tail = await model.supervisor.diagnosticsTail() }
     }
     private var searchSummary: String {
         guard let st = model.settings else { return "Unknown" }
@@ -169,9 +176,9 @@ struct SystemView: View {
         return st.webSearchConsented ? "Off" : "Waiting for your permission"
     }
     private func card(_ title: String, _ body: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.headline)
-            Text(body).font(.caption.monospaced()).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-        }.padding(14).liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.callout.weight(.semibold))
+            Text(body).font(.caption.monospaced()).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+        }
     }
 }

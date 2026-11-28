@@ -61,8 +61,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>NSMicrophoneUsageDescription</key><string>Only if a website you open in the built-in browser asks to use your microphone, and only after you allow it. ArjunOS itself never records audio.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Push-to-talk: ArjunOS listens only while you hold the mic button, turns your speech into text on this Mac and deletes the recording. Websites in the built-in browser can ask too, only after you allow it.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>When no local speech model is installed, push-to-talk can use Apple's on-device speech recognition. Your voice is not sent to Apple.</string>
   <key>NSCameraUsageDescription</key><string>Only if a website you open in the built-in browser asks to use your camera, and only after you allow it. ArjunOS itself never uses the camera.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Shows your week in Workspace → Calendar and saves events you add there to the Calendar app.</string>
+  <key>NSCalendarsUsageDescription</key><string>Shows your week in Workspace → Calendar and saves events you add there to the Calendar app.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Shows and adds your to-dos in Workspace → Calendar using the Reminders app.</string>
+  <key>NSRemindersUsageDescription</key><string>Shows and adds your to-dos in Workspace → Calendar using the Reminders app.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
 </dict></plist>
 PLIST

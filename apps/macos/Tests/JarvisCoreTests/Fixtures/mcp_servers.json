@@ -5,6 +5,7 @@
       "resources",
       "tools"
     ],
+    "alive": true,
     "approved": true,
     "config": {
       "args": [
@@ -17,8 +18,11 @@
     "enabled": true,
     "env_names": [],
     "error": null,
+    "instructions": "",
+    "keychain_secrets": 0,
     "log_tail": [],
     "name": "calc",
+    "retry": null,
     "server": {
       "name": "fake-mcp",
       "version": "9.9"
@@ -61,6 +65,7 @@
   },
   {
     "advertised": [],
+    "alive": false,
     "approved": false,
     "config": {
       "args": [
@@ -70,25 +75,27 @@
       ],
       "command": "npx",
       "env": {
-        "API_TOKEN": "x"
+        "API_TOKEN": "keychain:files/env/API_TOKEN"
       }
     },
-    "config_text": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"@modelcontextprotocol/server-filesystem\",\n    \"/tmp\"\n  ],\n  \"env\": {\n    \"API_TOKEN\": \"x\"\n  }\n}\n",
+    "config_text": "{\n  \"command\": \"npx\",\n  \"args\": [\n    \"-y\",\n    \"@modelcontextprotocol/server-filesystem\",\n    \"/tmp\"\n  ],\n  \"env\": {\n    \"API_TOKEN\": \"keychain:files/env/API_TOKEN\"\n  }\n}\n",
     "connection_error": null,
     "enabled": true,
     "env_names": [
       "API_TOKEN"
     ],
     "error": null,
+    "instructions": "",
+    "keychain_secrets": 1,
     "log_tail": [],
     "name": "files",
+    "retry": null,
     "server": {},
     "state": "disconnected",
     "summary": "Runs a local program: npx -y @modelcontextprotocol/server-filesystem /tmp",
     "tools": [],
     "warnings": [
-      "downloads and runs a package when it starts (via npx)",
-      "API_TOKEN looks like a credential stored in this file (keep the file private)"
+      "downloads and runs a package when it starts (via npx)"
     ]
   }
 ]

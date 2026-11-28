@@ -90,8 +90,10 @@ public actor BridgeClient {
         try await send("POST", "/v1/memory", body: MemoryBody(content: content, category: category, project: project, confirmed: confirmed))
     }
     public func searchMemory(_ q: String, project: String? = nil) async throws -> [MemoryHit] {
-        var path = "/v1/memory/search?q=" + (q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")
-        if let p = project { path += "&project=" + (p.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "") }
+        // .urlQueryAllowed keeps & = + ? # as they are, which would split or cut the value; escape them too.
+        var valueAllowed = CharacterSet.urlQueryAllowed; valueAllowed.remove(charactersIn: "&=+?#")
+        var path = "/v1/memory/search?q=" + (q.addingPercentEncoding(withAllowedCharacters: valueAllowed) ?? "")
+        if let p = project { path += "&project=" + (p.addingPercentEncoding(withAllowedCharacters: valueAllowed) ?? "") }
         return try await get(path)
     }
     /// Everything saved, newest first (no search needed), including proposals that are not used in answers yet.
@@ -202,6 +204,13 @@ public actor BridgeClient {
         (try await send("POST", "/v1/mcp/servers/import", body: ImportBody(text: text, name: name, overwrite: overwrite), as: Created.self)).created
     }
     public struct Ack: Codable, Sendable {}
+    public func mcpTrace() async throws -> ToolTrace { try await get("/v1/mcp/trace?limit=400") }
+    public func clearMCPTrace() async throws { let _: Ack = try await send("DELETE", "/v1/mcp/trace") }
+    struct MCPSettingsBody: Encodable { var mcpToolMode: String?; var mcpToolBudgetChars: Int? }
+    @discardableResult
+    public func updateMCPSettings(mode: String? = nil, budget: Int? = nil) async throws -> AppSettings {
+        try await send("PUT", "/v1/settings", body: MCPSettingsBody(mcpToolMode: mode, mcpToolBudgetChars: budget))
+    }
     public func deleteMCPServer(_ name: String) async throws { let _: Ack = try await send("DELETE", "/v1/mcp/servers/\(name)") }
     public func approveMCPServer(_ name: String) async throws { let _: Ack = try await send("POST", "/v1/mcp/servers/\(name)/approve") }
     public func connectMCPServer(_ name: String) async throws -> MCPServer { try await send("POST", "/v1/mcp/servers/\(name)/connect") }

@@ -36,8 +36,14 @@ private struct RealGlass<S: InsettableShape>: ViewModifier {
 
 extension View {
     /// Liquid Glass on macOS 26+, a layered frosted look on macOS 14-25. `interactive` makes the surface react to the pointer.
-    @ViewBuilder
+    /// In the Dark design (`\.flatDesign`) this draws a flat surface instead; see DarkDesign/DarkDesign.swift.
     func liquidGlass<S: InsettableShape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+        self.modifier(DesignAwareGlass(shape: shape, tint: tint, interactive: interactive))
+    }
+
+    /// The Classic Liquid Glass surface (unchanged).
+    @ViewBuilder
+    func classicLiquidGlass<S: InsettableShape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             self.modifier(RealGlass(shape: shape, tint: tint, interactive: interactive))

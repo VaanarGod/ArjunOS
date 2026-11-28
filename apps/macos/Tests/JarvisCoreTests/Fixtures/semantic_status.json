@@ -1,0 +1,35 @@
+{
+  "auto_picked": false,
+  "available": false,
+  "chosen": "",
+  "detail": "Semantic search is off.",
+  "dims": null,
+  "indexes": {
+    "knowledge": {
+      "chunks": 17,
+      "pending": 17,
+      "vectors": 0
+    },
+    "obsidian": {
+      "chunks": 0,
+      "pending": 0,
+      "vectors": 0
+    }
+  },
+  "last_error": null,
+  "last_pass": null,
+  "memory": {
+    "by_status": {
+      "none": 3
+    },
+    "embedded": 0,
+    "failed": 0,
+    "model": null,
+    "pending": 3
+  },
+  "mode": "off",
+  "model": null,
+  "model_name": null,
+  "offer": null,
+  "state": "off"
+}

@@ -5,13 +5,15 @@ import { features } from '../data/content'
 import {
   MessageSquare, Users, Globe, Search, Database, UserRound,
   Plug, FileText, BookOpen, Sparkles, Terminal, FolderPlus,
-  Palette, Shield,
+  Palette, Shield, Mic, Eye, Bot, Code, Quote, Wand2, Store, History,
+  MessageCircle, Smartphone, KeyRound, Container,
 } from 'lucide-react'
 
 const iconMap = {
   MessageSquare, Users, Globe, Search, Database, UserRound,
   Plug, FileText, BookOpen, Sparkles, Terminal, FolderPlus,
-  Palette, Shield,
+  Palette, Shield, Mic, Eye, Bot, Code, Quote, Wand2, Store, History,
+  MessageCircle, Smartphone, KeyRound, Container,
 } as const
 
 // --- CUSTOM MICRO-VISUALS FOR FEATURES ---

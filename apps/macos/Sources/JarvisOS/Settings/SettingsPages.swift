@@ -87,6 +87,7 @@ struct BrowserSettingsPage: View {
                                    selection: Binding(get: { chars }, set: { v in Task { await model.updateSettings(pageChars: v) } }))
                 }
                 .disabled(model.settings == nil)
+                ContextWindowNote()
                 SettingToggleRow(title: "Also read a screenshot (OCR)", subtitle: "Adds text from images on the page to every message.",
                                  isOn: Binding(get: { model.browser.alwaysOCR }, set: { model.browser.setAlwaysOCR($0) }))
             }
@@ -127,7 +128,9 @@ struct FilesSettingsPage: View {
                     DropdownPicker(options: characterOptions([(6000, "Small"), (12000, "Standard"), (24000, "Large"), (48000, "Very large")], current: chars),
                                    selection: Binding(get: { chars }, set: { v in Task { await model.updateSettings(attachmentChars: v) } }))
                 }
+                ContextWindowNote(showLimit: true)
             }
+            ScannedPagesGroup()
         }
     }
 }
@@ -170,6 +173,7 @@ struct TerminalSettingsPage: View {
                     .padding(.horizontal, 6).transition(.opacity)
                 }
             }
+            ExecutionSettingsPage().embeddedSettings()            // merged: Terminal backends + scripts
         }
     }
 }
@@ -184,9 +188,29 @@ struct MemorySettingsPage: View {
                 SettingToggleRow(title: "Use saved memories in answers", subtitle: "Relevant notes are offered to the model automatically.",
                                  isOn: Binding(get: { model.settings?.memoryAutoInject ?? true }, set: { v in Task { await model.updateSettings(inject: v) } }))
                 SettingRow("Review or delete notes") {
-                    Button("Open Memory") { model.selection = .memory }.buttonStyle(GlassButtonStyle())
+                    Button("Open Memory") { model.show(.memory) }.buttonStyle(GlassButtonStyle())
                 }
             }
+            SemanticSearchGroup()
+            LearningSettingsPage().embeddedSettings()             // merged: Learning
+            LearnedProfileSettingsPage().embeddedSettings()       // merged: Learned profile
+        }
+    }
+}
+
+// MARK: - Knowledge (Obsidian + Knowledge sources on one page)
+
+struct KnowledgeSettingsPage: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        SettingsPageScaffold(.knowledge) {
+            SettingsGroup {
+                SettingRow("Browse your knowledge", subtitle: "The Knowledge screen: your vault, the personal knowledge base and its graph.") {
+                    Button("Open Knowledge") { model.show(.knowledge) }.buttonStyle(GlassButtonStyle())
+                }
+            }
+            ObsidianSettingsPage().embeddedSettings()
+            KnowledgeSourcesPage().embeddedSettings()
         }
     }
 }
@@ -269,6 +293,7 @@ struct DiagnosticsSettingsPage: View {
                     }
                 }
             }
+            SystemCards()                                         // merged: the old System screen
             SettingsGroup("Data") {
                 SettingRow("State folder", subtitle: AppModel.supportDir.appendingPathComponent("state").path.replacingOccurrences(of: NSHomeDirectory(), with: "~")) {
                     Button("Show") { NSWorkspace.shared.open(AppModel.supportDir.appendingPathComponent("state")) }.buttonStyle(GlassButtonStyle())

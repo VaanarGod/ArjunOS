@@ -1,14 +1,52 @@
-.build/
-*.xcodeproj/xcuserdata/
-.DS_Store
+# --- Python ---
 __pycache__/
 *.pyc
-.pytest_cache/
 *.egg-info/
-venv/
+.pytest_cache/
 .venv/
-*.db
-*.corrupt
-.env
+venv/
+services/python/.venv/
+
+# --- Node / website ---
 node_modules/
+website/dist/
+
+# --- Swift / Xcode builds ---
+apps/macos/.build/
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+apps/ios/ArjunPhone.xcodeproj/project.xcworkspace/xcuserdata/
+
+# --- packaged app, disk images ---
 dist/
+*.dmg
+
+# --- backups, borrowed sources, scratch (local only, never pushed) ---
+backups/
+apps/macos/backups/
+.borrowed-src/
+.borrowed-backups/
+.graph_update_backup/
+
+# --- logs and local working notes ---
+*.log
+docs/logs/
+docs/BUILD_NOTES.md
+
+# --- secrets and local config (never commit) ---
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.mobileprovision
+secrets.json
+credentials.json
+*.sqlite
+*.db
+
+# --- macOS ---
+.DS_Store

@@ -99,7 +99,7 @@ final class ReducerTests: XCTestCase {
     func testCreatedFileBecomesOneChipWithPathAndPreview() throws {
         var m = fresh()
         _ = ChatReducer.apply(try ev(#"{"tool":{"id":3,"name":"file","args":{"name":"notes.md"},"status":"running"}}"#), to: &m)
-        _ = ChatReducer.apply(try ev(#"{"tool":{"id":3,"name":"file","args":{"name":"notes.md","path":"/w/notes.md"},"status":"done","output":"# Hi"}}"#), to: &m)
+        _ = ChatReducer.apply(try ev(##"{"tool":{"id":3,"name":"file","args":{"name":"notes.md","path":"/w/notes.md"},"status":"done","output":"# Hi"}}"##), to: &m)
         XCTAssertEqual(m.activity?.count, 1)
         let a = try XCTUnwrap(m.activity?.first)
         XCTAssertEqual(a.kind, "file"); XCTAssertEqual(a.title, "Created file"); XCTAssertEqual(a.detail, "notes.md"); XCTAssertEqual(a.path, "/w/notes.md"); XCTAssertEqual(a.output, "# Hi")

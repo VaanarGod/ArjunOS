@@ -72,9 +72,11 @@ public struct Attachment: Codable, Sendable, Equatable, Identifiable, Hashable {
     public var imageBase64: String?
     public var note: String?                 // a warning to show the user (truncated, partly unreadable...)
     public var chars: Int?                   // original text length before any truncation
-    public init(id: UUID = UUID(), name: String, kind: String, bytes: Int, text: String? = nil, imageBase64: String? = nil, note: String? = nil, chars: Int? = nil) {
+    public var pageImages: [String]?         // scanned PDF pages as JPEGs: used only when the chosen model can see pictures
+    public init(id: UUID = UUID(), name: String, kind: String, bytes: Int, text: String? = nil, imageBase64: String? = nil, note: String? = nil, chars: Int? = nil,
+                pageImages: [String]? = nil) {
         self.id = id; self.name = name; self.kind = kind; self.bytes = bytes; self.text = text
-        self.imageBase64 = imageBase64; self.note = note; self.chars = chars
+        self.imageBase64 = imageBase64; self.note = note; self.chars = chars; self.pageImages = pageImages
     }
 }
 
@@ -290,6 +292,41 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var computerDesktopBackend: String?   // builtin | cua
     public var computerCuaCommand: String?
     public var computerDisplay: String?          // main | cursor | 1-9
+    public var mcpToolMode: String?              // auto | native | text
+    public var mcpToolBudgetChars: Int?
+    public var mcpMaxCalls: Int?
+    public var mcpMaxRetries: Int?
+    public var mcpResultChars: Int?
+    public var mcpTraceToFile: Bool?
+}
+
+/// One line of the tool-call log. `label`, `summary` and `detail` are written by the bridge (who acted: the model asked, the app checked, the app ran), so this
+/// is only displayed, never interpreted, and tool argument names are never rewritten by the key-decoding strategy.
+public struct ToolTraceEntry: Codable, Sendable, Equatable, Identifiable {
+    public var seq: Int
+    public var ts: Double
+    public var turn: String
+    public var kind: String
+    public var executed: Bool?
+    public var label: String
+    public var summary: String
+    public var detail: String
+    public var id: Int { seq }
+}
+
+public struct ToolTraceTurn: Codable, Sendable, Equatable, Identifiable {
+    public var turn: String
+    public var requested: Int
+    public var executed: Int
+    public var rejected: Int
+    public var mode: String
+    public var query: String
+    public var id: String { turn }
+}
+
+public struct ToolTrace: Codable, Sendable, Equatable {
+    public var turns: [ToolTraceTurn]
+    public var entries: [ToolTraceEntry]
 }
 
 /// The sandboxed terminal as the bridge sees it on this Mac.

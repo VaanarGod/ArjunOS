@@ -4,27 +4,38 @@ import JarvisCore
 
 struct Sidebar: View {
     @Environment(AppModel.self) private var model
-    @State private var showMore = false
+    @AppStorage("sidebarMoreOpen") private var showMore = false
+    @AppStorage("sidebarWorkOpen") private var showWork = false
     @Namespace private var pill
+
+    /// Sections behind "More" (everything that is not pinned at the top or a Workspace tool).
+    static let pinned: [NavSection] = [.chat, .crew, .agents, .memory, .knowledge]
+    static var more: [NavSection] { NavSection.allCases.filter { !pinned.contains($0) && !NavSection.workTools.contains($0) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             searchPill.padding(.top, 34).padding(.bottom, 6)
             NavRow(ns: pill, symbol: NavSection.chat.symbol, title: "New chat", selected: model.selection == .chat && model.currentIsEmpty) { model.newConversation() }
             NavRow(ns: pill, symbol: "globe", title: "Browser", selected: false, badge: model.browser.isOpen ? "open" : nil) { model.browser.toggle() }
-            NavRow(ns: pill, symbol: NavSection.crew.symbol, title: "Crew", selected: model.selection == .crew) { model.selection = .crew }
-            NavRow(ns: pill, symbol: NavSection.models.symbol, title: "Models", selected: model.selection == .models) { model.selection = .models }
-            NavRow(ns: pill, symbol: NavSection.tools.symbol, title: "MCP Servers", selected: model.selection == .tools) { model.selection = .tools }
-            NavRow(ns: pill, symbol: NavSection.memory.symbol, title: "Memory", selected: model.selection == .memory) { model.selection = .memory }
-            NavRow(ns: pill, symbol: NavSection.voice.symbol, title: "Voice", selected: model.selection == .voice, badge: "soon") { model.selection = .voice }
+            row(.crew)
+            row(.agents)
+            DisclosureGroup(isExpanded: $showWork) {
+                ForEach(NavSection.workTools) { row($0) }
+            } label: {
+                Label("Work", systemImage: showWork ? "chevron.up" : "chevron.down").font(.callout).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 2)
+            .overlay(alignment: .trailing) {
+                if !showWork, NavSection.workTools.contains(model.selection) { Circle().fill(Theme.accent).frame(width: 6, height: 6).padding(.trailing, 28) }
+            }
+            row(.memory)
+            row(.knowledge)
             DisclosureGroup(isExpanded: $showMore) {
-                NavRow(ns: pill, symbol: NavSection.knowledge.symbol, title: "Knowledge", selected: model.selection == .knowledge, badge: model.vault.active ? "Obsidian" : nil) { model.selection = .knowledge }
-                NavRow(ns: pill, symbol: NavSection.tasks.symbol, title: "Tasks", selected: model.selection == .tasks, badge: model.approvals.isEmpty ? nil : "\(model.approvals.count)") { model.selection = .tasks }
-                NavRow(ns: pill, symbol: NavSection.system.symbol, title: "System", selected: model.selection == .system) { model.selection = .system }
+                ForEach(Self.more) { row($0) }
             } label: {
                 Label("More", systemImage: showMore ? "chevron.up" : "chevron.down").font(.callout).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 12).padding(.vertical, 4)
+            .padding(.horizontal, 12).padding(.vertical, 2)
             .overlay(alignment: .trailing) {
                 if !showMore && !model.approvals.isEmpty { Circle().fill(.orange).frame(width: 8, height: 8).padding(.trailing, 28) }
             }
@@ -51,6 +62,20 @@ struct Sidebar: View {
         .liquidGlass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
+    private func row(_ s: NavSection) -> some View {
+        NavRow(ns: pill, symbol: s.symbol, title: s.rawValue, selected: model.selection == s, badge: Self.badge(s, model)) { model.selection = s }
+    }
+
+    /// The small label on the right of a row (shared with the Dark sidebar).
+    @MainActor static func badge(_ s: NavSection, _ model: AppModel) -> String? {
+        switch s {
+        case .tasks: model.approvals.isEmpty ? nil : "\(model.approvals.count)"
+        case .knowledge: model.vault.active ? "Obsidian" : nil
+        case .voice: "soon"
+        default: nil
+        }
+    }
+
     private var searchPill: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -66,7 +91,7 @@ struct Sidebar: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            Button { model.settingsSection = .profile; model.selection = .settings } label: {
+            Button { model.openSettings(.profile) } label: {
                 HStack(spacing: 10) {
                     ZStack { Circle().fill(Theme.accent.opacity(0.25)); Text(String(model.userLabel.prefix(1)).uppercased()).font(.callout.bold()) }
                         .frame(width: 30, height: 30)
@@ -79,8 +104,8 @@ struct Sidebar: View {
             }
             .buttonStyle(.plain).help("Your profile")
             Spacer()
-            Button { model.selection = .settings } label: { Image(systemName: "gearshape").foregroundStyle(model.selection == .settings ? Color.white : Color.secondary) }
-                .buttonStyle(.plain).help("Settings")
+            Button { model.openSettings() } label: { Image(systemName: "gearshape").foregroundStyle(Color.secondary) }
+                .buttonStyle(.plain).help("Settings (⌘,)")
         }.padding(.horizontal, 8).padding(.top, 8)
     }
 

@@ -292,7 +292,8 @@ public enum FloatingLayout {
         else if visible.maxX - f.maxX < threshold { f.origin.x = visible.maxX - f.width - edge }
         if f.minY - visible.minY < threshold { f.origin.y = visible.minY + edge }
         else if visible.maxY - f.maxY < threshold { f.origin.y = visible.maxY - f.height - edge }
-        return clamp(f, to: visible)
+        // Clamping to `visible` here would undo the snap: the window's transparent margin may hang past the edge so the pet itself sits `screenInset` in.
+        return clamp(f, to: visible.insetBy(dx: min(edge, 0), dy: min(edge, 0)))
     }
 
     /// Where the chat opens: beside the pet on the side with room (right first), growing upward when the pet is low on the

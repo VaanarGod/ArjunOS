@@ -11,6 +11,8 @@ struct ModelsView: View {
                 HStack {
                     Text("Models").font(.largeTitle.bold())
                     Spacer()
+                    Button { model.openSettings(.cloudModels) } label: { Label("Cloud models & subscriptions…", systemImage: "cloud") }
+                        .help("Hosted models with your own key, or your Claude / ChatGPT subscription (Settings)")
                     Button { Task { await model.rescan() } } label: { Label("Rescan", systemImage: "arrow.clockwise") }
                 }
                 ollamaBanner

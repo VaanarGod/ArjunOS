@@ -1,5 +1,6 @@
 import Foundation
 import Security
+#if os(macOS)   // the bridge process only runs on the Mac; JarvisCore is also built for the iPhone companion app
 
 public enum BridgeState: Equatable, Sendable {
     case stopped
@@ -101,3 +102,4 @@ public actor BridgeSupervisor {
 
     public func restart(_ cfg: BridgeLaunchConfig) async { await stop(); await start(cfg) }
 }
+#endif

@@ -26,7 +26,8 @@ final class ContractTests: XCTestCase {
         let m = try decode([ModelEntry].self, "models")
         let llama = try XCTUnwrap(m.first { $0.modelID == "llama3.2:3b" })
         XCTAssertEqual(llama.capabilities?.tools, true); XCTAssertEqual(llama.contextLength, 8192)
-        XCTAssertNil(llama.capabilities?.vision, "unknown capability must stay nil, never false")
+        XCTAssertEqual(llama.capabilities?.vision, false)                                     // Ollama listed its capabilities and vision is not one: a known "no"
+        XCTAssertNil(llama.capabilities?.structuredOutput, "unknown capability must stay nil, never false")
         XCTAssertTrue(llama.id.hasSuffix("|llama3.2:3b"), "identity must include the endpoint")
     }
     func testMemorySearchWithMixedWhyPayload() throws {

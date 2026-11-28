@@ -8,6 +8,7 @@ struct ChatScreen: View {
     @State private var draft = ""
     @FocusState private var focused: Bool
     @State private var dropTargeted = false
+    @State private var pasteMonitor = PasteMonitor()
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -30,7 +31,8 @@ struct ChatScreen: View {
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
         .overlay { if dropTargeted { DropOverlay() } }
-        .onAppear { focused = true }
+        .onAppear { focused = true; pasteMonitor.install(model: model) }
+        .onDisappear { pasteMonitor.remove() }
         .onChange(of: model.current.id) { _, _ in focused = true }
         .onChange(of: model.isStreaming) { _, now in if !now { focused = true } }
     }
@@ -99,7 +101,8 @@ struct ChatScreen: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     ForEach(model.current.messages) { m in
-                        MessageRow(message: m, name: model.assistantName, streaming: model.isStreaming && m.id == model.current.messages.last?.id)
+                        MessageRow(message: m, name: model.assistantName, streaming: model.isStreaming && m.id == model.current.messages.last?.id,
+                                   isLast: m.id == model.current.messages.last?.id)
                             .id(m.id)
                             .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.97, anchor: .bottom)),
                                                     removal: .opacity))
@@ -118,17 +121,15 @@ struct ChatScreen: View {
 }
 
 struct MessageRow: View {
+    @Environment(AppModel.self) private var model
     let message: ChatMessage, name: String
     var streaming: Bool = false
+    var isLast: Bool = false
     var body: some View {
         if message.role == "user" {
             VStack(alignment: .trailing, spacing: 8) {
                 if let files = message.attachments, !files.isEmpty { AttachmentChips(attachments: files) }
-                HStack { Spacer(minLength: 80)
-                    Text(message.content).textSelection(.enabled)
-                        .padding(.horizontal, 14).padding(.vertical, 10)
-                        .liquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: Theme.accent.opacity(0.35))
-                }
+                UserBubble(message: message)
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -138,7 +139,7 @@ struct MessageRow: View {
                     TypingDots()
                 } else if !message.content.isEmpty {
                     RichText(key: message.id.uuidString, markdown: message.content)
-                    if !streaming { MessageActions(text: message.content) }
+                    if !streaming { MessageActions(text: message.content, onRegenerate: isLast && !model.isStreaming ? { model.regenerate() } : nil) }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -148,9 +149,14 @@ struct MessageRow: View {
 /// Small action row under a finished answer.
 struct MessageActions: View {
     let text: String
+    var onRegenerate: (() -> Void)? = nil
     @State private var copied = false
     var body: some View {
         HStack(spacing: 14) {
+            if let onRegenerate {
+                Button(action: onRegenerate) { Label("Regenerate", systemImage: "arrow.clockwise").font(.caption).foregroundStyle(.secondary) }
+                    .buttonStyle(.plain).help("Answer again (uses the model chosen in the composer)")
+            }
             Button {
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
                 copied = true; DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
@@ -213,6 +219,7 @@ struct Composer: View {
             HStack(spacing: 10) {
                 Menu {
                     Button("Attach files…") { FilePicker.pick(into: model) }
+                    Button("Paste image") { ClipboardPaste.pasteImage(into: model) }.disabled(!ClipboardPaste.hasImage())
                     Divider()
                     Button("New chat") { model.newConversation() }
                     Button("New temporary chat (never saved)") { model.newConversation(temporary: true) }
@@ -220,6 +227,7 @@ struct Composer: View {
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 Divider().frame(height: 18)
                 ModelMenu()
+                OnceModelMenu()
                 Divider().frame(height: 18)
                 ComputerMenu()
                 Divider().frame(height: 18)
@@ -227,8 +235,7 @@ struct Composer: View {
                     .help("Every consequential action needs your approval. Approvals appear under Tasks.")
                 if model.current.temporary { Label("Temporary", systemImage: "eye.slash").font(.caption).foregroundStyle(.orange) }
                 Spacer()
-                Button {} label: { Image(systemName: "mic").frame(width: 28, height: 28) }
-                    .buttonStyle(.plain).disabled(true).help("Voice input isn't implemented yet")
+                PushToTalkButton(draft: $draft)
                 sendButton
             }
         }
@@ -292,6 +299,7 @@ struct ModelMenu: View {
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
     }
     private func providerLabel(_ key: String) -> String {
+        if let id = CloudEndpoint.providerID(key) { return "Cloud · \(id.prefix(1).uppercased() + id.dropFirst())" }   // hosted model (Settings → Cloud models)
         let p = model.providers.first { $0.key == key }
         return "\(p.map { $0.kind == "ollama" ? "Ollama" : $0.kind } ?? "Provider") · \(key)"
     }

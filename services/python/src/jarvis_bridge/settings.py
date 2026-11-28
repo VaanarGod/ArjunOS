@@ -1,7 +1,7 @@
 """User settings owned by the bridge (JSON file, atomic writes, validated). Defaults are privacy-conservative."""
 from __future__ import annotations
 import json, os, tempfile
-from dataclasses import dataclass, asdict, fields
+from dataclasses import dataclass, asdict, fields, field
 from pathlib import Path
 
 WEB_MODES = ("off", "keyword", "auto")
@@ -35,11 +35,48 @@ class BridgeSettings:
     computer_browser_profile: str = "private"   # private = a throwaway browser with none of your logins | mine = your normal browser data
     computer_screenshot_dim: int = 1280     # longest side of a screenshot given to a vision model
     computer_marks: bool = True             # draw numbered boxes on the screenshot that match the [n] control list (helps small vision models)
+    mcp_tool_mode: str = "auto"             # auto | native | text: how tools are offered to a model (auto = the engine's own function calling when the model has it)
+    mcp_tool_budget_chars: int = 3600       # most characters of tool descriptions shown to the model per turn (smaller models: lower; roughly 4 characters per token)
+    mcp_max_calls: int = 6                  # most real tool calls in one reply
+    mcp_max_retries: int = 2                # most invalid tool calls in a row before the model is told to stop
+    mcp_result_chars: int = 6000            # most characters of one tool's result given back to the model (the rest is cut and the model is told)
+    mcp_trace_to_file: bool = False         # also write the tool-call debug log to a private file (it can contain private text)
     computer_num_ctx: int = 8192            # context window asked of the local model for computer tasks (too small and the model silently drops the START of the prompt, where the instructions are)
     computer_prompt_chars: int = 9000       # most characters of control list + page text given to the model per look (smaller = faster on a local model)
     computer_desktop_backend: str = "builtin"   # builtin = the app's own Accessibility/CGEvent driver | cua = the optional Cua Driver (background input)
     computer_cua_command: str = "cua-driver"    # the Cua Driver executable (a name on PATH or a full path); only used when the backend is cua
     computer_display: str = "main"          # which screen the agent looks at and clicks on: main | cursor (the one the pointer is on) | 1-9
+    knowledge_enabled: bool = False         # build a personal knowledge base (Markdown) from the sources below, and use it in chat
+    knowledge_consented: bool = False       # one-time consent: messages/files are read and summarised by a LOCAL model only
+    knowledge_path: str = ""                # folder for the knowledge base ("" = ~/ArjunOS Knowledge Base)
+    knowledge_imessage: bool = False        # read ~/Library/Messages/chat.db (needs Full Disk Access)
+    knowledge_imessage_chats: list = field(default_factory=list)   # chat GUIDs to read; ["*"] = every chat. Nothing is read until chats are chosen
+    knowledge_whatsapp: bool = False        # read WhatsApp desktop's ChatStorage.sqlite (needs Full Disk Access)
+    knowledge_whatsapp_chats: list = field(default_factory=list)   # chat JIDs to read; ["*"] = every chat. Nothing is read until chats are chosen
+    knowledge_notes: bool = False           # read Apple Notes (NoteStore.sqlite; needs Full Disk Access). Locked and deleted notes are never read
+    knowledge_imessage_days: int = 90       # how far back to read messages
+    knowledge_folders: list = field(default_factory=list)          # "downloads" | "desktop" | "documents" | an absolute folder path
+    knowledge_model: str = ""               # "endpoint|model": a LOCAL chat model used for the summaries
+    knowledge_num_ctx: int = 8192           # context the knowledge model runs with (conversation windows are sized to fit)
+    knowledge_window_bytes: int = 5000      # most message text per conversation slice
+    knowledge_portrait: bool = True         # let the local model write the README portrait (otherwise a plain fallback line)
+    knowledge_auto_context: bool = True     # give the model the knowledge notes that match what you ask
+    knowledge_context_chars: int = 3000     # most knowledge-base text given to the model per answer
+    knowledge_schedule: str = "off"         # "off" | "nightly" | "interval": scheduled runs of an ALREADY STARTED analysis (the first run is always started by the user)
+    knowledge_schedule_hour: int = 3        # nightly: the local hour a run may start (it may continue a backlog for a few hours after)
+    knowledge_schedule_interval_hours: int = 24   # interval: hours between runs
+    knowledge_schedule_ac_only: bool = True # skip scheduled runs while the Mac is on battery
+    knowledge_schedule_min_free_mb: int = 3000    # skip scheduled runs when less memory than this is free (so they never fight the user's own models)
+    knowledge_max_items_per_run: int = 150  # most items summarised in one run (the next run continues where it stopped)
+    semantic_search: str = "off"            # off | auto: rank memories and notes by meaning too, with an embedding model already installed on this Mac
+    embedding_model: str = ""               # "endpoint|model" to use; "" = pick the best installed embedding model automatically
+    context_max_tokens: int = 8192          # most context window asked of a local model per chat (bigger = reads more, uses more memory); never more than the model has
+    voice_stt: str = "auto"                 # auto | whisper | parakeet | apple: the speech-to-text engine for push-to-talk
+    voice_tts: str = "auto"                 # auto | piper | apple: the voice for spoken replies
+    voice_speak_replies: bool = False       # read every answer aloud
+    ocr_mode: str = "auto"                  # auto | off: read scanned PDF pages (no selectable text) with a vision model on this Mac
+    ocr_model: str = ""                     # "endpoint|model" of the vision model; "" = the smallest installed one
+    ocr_max_pages: int = 20                 # most scanned pages read from one file (each page is one model call)
 
     def validate(self) -> "BridgeSettings":
         if self.web_search_mode not in WEB_MODES:
@@ -81,6 +118,11 @@ class BridgeSettings:
         if not (640 <= int(self.computer_screenshot_dim) <= 2048): raise ValueError("computer_screenshot_dim must be between 640 and 2048")
         self.computer_max_steps = int(self.computer_max_steps); self.computer_screenshot_dim = int(self.computer_screenshot_dim)
         self.computer_marks = bool(self.computer_marks)
+        if self.mcp_tool_mode not in ("auto", "native", "text"): raise ValueError("mcp_tool_mode must be auto, native or text")
+        for k, lo, hi in (("mcp_tool_budget_chars", 800, 30_000), ("mcp_max_calls", 1, 20), ("mcp_max_retries", 0, 6), ("mcp_result_chars", 500, 60_000)):
+            if not (lo <= int(getattr(self, k)) <= hi): raise ValueError(f"{k} must be between {lo} and {hi}")
+            setattr(self, k, int(getattr(self, k)))
+        self.mcp_trace_to_file = bool(self.mcp_trace_to_file)
         if not (2048 <= int(self.computer_num_ctx) <= 65_536): raise ValueError("computer_num_ctx must be between 2048 and 65536")
         self.computer_num_ctx = int(self.computer_num_ctx)
         if not (2000 <= int(self.computer_prompt_chars) <= 40_000): raise ValueError("computer_prompt_chars must be between 2000 and 40000")
@@ -92,6 +134,42 @@ class BridgeSettings:
         d = str(self.computer_display or "").strip().lower()
         if d not in ("main", "cursor") and not (len(d) == 1 and d in "123456789"): raise ValueError("computer_display must be main, cursor or a number 1-9")
         self.computer_display = d
+        for k in ("knowledge_enabled", "knowledge_consented", "knowledge_imessage", "knowledge_whatsapp", "knowledge_notes", "knowledge_portrait", "knowledge_auto_context", "knowledge_schedule_ac_only"): setattr(self, k, bool(getattr(self, k)))
+        for k, lo, hi in (("knowledge_schedule_hour", 0, 23), ("knowledge_schedule_interval_hours", 1, 168), ("knowledge_schedule_min_free_mb", 256, 65_536), ("knowledge_imessage_days", 1, 3650), ("knowledge_context_chars", 800, 20_000), ("knowledge_max_items_per_run", 1, 5000),
+                          ("knowledge_num_ctx", 2048, 131_072), ("knowledge_window_bytes", 1000, 40_000)):
+            if not (lo <= int(getattr(self, k)) <= hi): raise ValueError(f"{k} must be between {lo} and {hi}")
+            setattr(self, k, int(getattr(self, k)))
+        if self.knowledge_schedule not in ("off", "nightly", "interval"): raise ValueError("knowledge_schedule must be off, nightly or interval")
+        kp = str(self.knowledge_path or "").strip()
+        if len(kp) > 1000 or "\x00" in kp: raise ValueError("knowledge_path is not a valid path")
+        self.knowledge_path = kp
+        km = str(self.knowledge_model or "").strip()
+        if len(km) > 300 or "\x00" in km or (km and "|" not in km): raise ValueError("knowledge_model must look like 'endpoint|model'")
+        self.knowledge_model = km
+        for k, cap in (("knowledge_folders", 20), ("knowledge_imessage_chats", 2000), ("knowledge_whatsapp_chats", 2000)):
+            v = getattr(self, k)
+            if not isinstance(v, list) or len(v) > cap: raise ValueError(f"{k} must be a list of at most {cap} entries")
+            clean = []
+            for e in v:
+                e = str(e).strip()
+                if not e or len(e) > 1000 or "\x00" in e: raise ValueError(f"{k} contains an invalid entry")
+                clean.append(e)
+            setattr(self, k, clean)
+        if not (2048 <= int(self.context_max_tokens) <= 262_144): raise ValueError("context_max_tokens must be between 2048 and 262144")
+        self.context_max_tokens = int(self.context_max_tokens)
+        if self.voice_stt not in ("auto", "whisper", "parakeet", "apple"): raise ValueError("voice_stt must be auto, whisper, parakeet or apple")
+        if self.voice_tts not in ("auto", "piper", "apple"): raise ValueError("voice_tts must be auto, piper or apple")
+        self.voice_speak_replies = bool(self.voice_speak_replies)
+        if self.ocr_mode not in ("off", "auto"): raise ValueError("ocr_mode must be off or auto")
+        om = str(self.ocr_model or "").strip()
+        if len(om) > 300 or "\x00" in om or (om and "|" not in om): raise ValueError("ocr_model must look like 'endpoint|model'")
+        self.ocr_model = om
+        if not (1 <= int(self.ocr_max_pages) <= 100): raise ValueError("ocr_max_pages must be between 1 and 100")
+        self.ocr_max_pages = int(self.ocr_max_pages)
+        if self.semantic_search not in ("off", "auto"): raise ValueError("semantic_search must be off or auto")
+        em = str(self.embedding_model or "").strip()
+        if len(em) > 300 or "\x00" in em or (em and "|" not in em): raise ValueError("embedding_model must look like 'endpoint|model'")
+        self.embedding_model = em
         return self
 
     @property

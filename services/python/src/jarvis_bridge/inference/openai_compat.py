@@ -61,19 +61,27 @@ class OpenAICompatProvider:
         for k in ("temperature", "top_p", "max_tokens", "seed"):
             if k in opts:
                 body[k] = opts[k]
+        if isinstance(opts.get("tools"), list) and opts["tools"]: body["tools"] = opts["tools"]                # native function calling
         try:
             async with self._c.stream("POST", "/chat/completions", json=body) as r:
                 if r.status_code >= 400:
-                    await r.aread()
+                    raw = await r.aread()
                     kind = ErrorKind.AUTH if r.status_code in (401, 403) else ErrorKind.NOT_FOUND if r.status_code == 404 else ErrorKind.HTTP
-                    raise ProviderError(kind, f"HTTP {r.status_code}", status=r.status_code)
+                    detail = ""
+                    try:
+                        j = json.loads(raw); e = j.get("error") if isinstance(j, dict) else None
+                        detail = (e.get("message") if isinstance(e, dict) else e if isinstance(e, str) else "") or ""
+                    except Exception: pass
+                    raise ProviderError(kind, f"HTTP {r.status_code}" + (f": {str(detail)[:300]}" if detail else ""), status=r.status_code)
                 usage = (None, None)
+                calls: dict = {}                                    # index -> {"id", "name", "arguments"(text so far)}: engines send a call in fragments
                 async for line in r.aiter_lines():
                     line = line.strip()
                     if not line or line.startswith(":") or not line.startswith("data:"):
                         continue
                     data = line[5:].strip()
                     if data == "[DONE]":
+                        if calls: yield ChatChunk(tool_calls=[calls[i] for i in sorted(calls)]); calls = {}
                         yield ChatChunk(done=True, prompt_tokens=usage[0], completion_tokens=usage[1])
                         return
                     try:
@@ -84,6 +92,14 @@ class OpenAICompatProvider:
                         usage = (j["usage"].get("prompt_tokens"), j["usage"].get("completion_tokens"))
                     for ch in j.get("choices") or []:
                         d = ch.get("delta") or {}
+                        for tc in d.get("tool_calls") or []:
+                            if not isinstance(tc, dict): continue
+                            slot = calls.setdefault(int(tc.get("index", len(calls)) or 0), {"id": "", "name": "", "arguments": ""})
+                            if tc.get("id"): slot["id"] = str(tc["id"])
+                            fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
+                            if fn.get("name") and not slot["name"]: slot["name"] = str(fn["name"])
+                            if isinstance(fn.get("arguments"), str): slot["arguments"] += fn["arguments"]
+                            elif isinstance(fn.get("arguments"), dict): slot["arguments"] = fn["arguments"]
                         delta = d.get("content") or ""
                         if not delta and (d.get("reasoning_content") or d.get("reasoning")):
                             yield ChatChunk(thinking=True)
@@ -98,10 +114,17 @@ class OpenAICompatProvider:
 
     @staticmethod
     def _msg(m: ChatMessage) -> dict:
+        if m.tool_calls:
+            return {"role": "assistant", "content": m.content or "", "tool_calls": [{"id": c.get("id") or f"call_{i}", "type": "function",
+                    "function": {"name": c["name"], "arguments": json.dumps(c.get("arguments") if isinstance(c.get("arguments"), dict) else {})}} for i, c in enumerate(m.tool_calls)]}
+        if m.role == "tool": return {"role": "tool", "tool_call_id": m.tool_call_id or "call_0", "content": m.content}
         if not m.images_b64: return {"role": m.role, "content": m.content}
         parts = [{"type": "text", "text": m.content}]
         parts += [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + b}} for b in m.images_b64]
         return {"role": m.role, "content": parts}
+
+    async def model_capabilities(self, model: str) -> Capabilities:
+        return Capabilities()                                       # /v1/models declares nothing: unknown, never assumed
 
     async def probe_chat(self, model: str) -> HealthStatus:
         """Explicit, user-triggered test: sends one tiny fixed non-sensitive prompt. Never used by discovery."""

@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from ..security.redact import redact_text
 from ..security.untrusted import wrap_untrusted
-from .index import Hit, VaultIndex, query_words
+from .index import SEMANTIC_CONTEXT, Hit, VaultIndex, query_words
 from .vault import Vault, VaultError, link_key, parse_frontmatter
 
 MEMORY_SUB = "Memories"
@@ -131,8 +131,8 @@ class ObsidianService:
         self.ensure_fresh()
         hits = self.index.search(prompt, limit=limit * 2)
         need = min(2, len(words))
-        keep = [h for h in hits if h.title_match or h.matched >= need]
-        if not explicit: keep = [h for h in keep if h.title_match or h.matched >= max(need, 2) or len(words) == 1]
+        keep = [h for h in hits if h.title_match or h.matched >= need or h.semantic >= SEMANTIC_CONTEXT]
+        if not explicit: keep = [h for h in keep if h.title_match or h.matched >= max(need, 2) or len(words) == 1 or h.semantic >= SEMANTIC_CONTEXT]
         keep = keep[:limit]
         if not keep: return VaultContext()
         budget = budget or self.cfg.obsidian_context_chars

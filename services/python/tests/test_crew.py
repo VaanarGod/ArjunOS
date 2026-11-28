@@ -308,14 +308,24 @@ async def test_big_documents_are_read_in_sections_with_an_overview():
     calls = [c for c in t.worker_calls]; assert len(calls) > 3
     assert all(len(c[2][1].attachments[0]["text"]) <= 3400 for c in calls if c[2][1].attachments)       # every section fits the file budget
 
-async def test_scanned_pdf_pages_go_to_a_vision_model_three_at_a_time():
+async def test_scanned_pdf_pages_go_three_at_a_time_to_a_worker_that_can_see_them():
     m = Machine(32, 28)
-    scan = CrewInput("scan.pdf", "pdf", text="", images_b64=[f"img{i}" for i in range(7)])
+    scan = CrewInput("scan.pdf", "pdf", text="", images_b64=[f"img{i}" for i in range(7)], worker_model=VIS)
     t = Team(m, {"subtasks": [{"title": "Scan", "instructions": "x", "inputs": ["scan.pdf"]}]}, workers={"w1": lambda msgs: "Page notes. " * 30})
     ev = await run_crew(engine(m, t), "t", [scan], CrewConfig(BOSS, max_parts_per_file=1))   # splitting across workers is tested in test_crew_split.py
     assert {c[1] for c in t.worker_calls} == {VIS}
     page_calls = [c for c in t.worker_calls if c[2][1].attachments]
     assert [len(c[2][1].attachments) for c in page_calls] == [3, 3, 1] and all(a["kind"] == "image" for a in page_calls[0][2][1].attachments)
+
+async def test_scanned_pages_never_force_a_vision_model_and_a_text_worker_reads_the_recognised_text():
+    m = Machine(32, 28)
+    scan = CrewInput("scan.pdf", "pdf", text="--- Page 1 (read from the scan) ---\nInvoice total 120 EUR", images_b64=["img0", "img1"])
+    t = Team(m, {"subtasks": [{"title": "Scan", "instructions": "x", "inputs": ["scan.pdf"]}]}, workers={"w1": lambda msgs: "Page notes. " * 30})
+    ev = await run_crew(engine(m, t), "t", [scan], CrewConfig(BOSS, max_parts_per_file=1))
+    assert VIS not in {c[1] for c in t.worker_calls}                                       # no dedicated vision model
+    atts = [a for c in t.worker_calls for a in c[2][1].attachments]
+    assert atts and all(a["kind"] != "image" for a in atts) and any("120 EUR" in a.get("text", "") for a in atts)
+    assert not of(ev, "error")
 
 async def test_per_input_model_assignment_overrides_automatic_choice():
     m = Machine(32, 28); ins = pdfs(2); ins[1].worker_model = VIS

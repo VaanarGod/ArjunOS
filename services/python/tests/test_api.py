@@ -314,12 +314,17 @@ async def test_images_reach_vision_models_and_are_withheld_from_text_only_models
         e = Env(tmp_path, p)
         async with e.client() as c:
             await c.post("/v1/providers/scan")
-            def body(model): return {"endpoint": e.key, "model": model, "messages": [{"role": "user", "content": "what is this?", "attachments": [{"name": "cat.jpg", "kind": "image", "image_b64": "QUJDRA=="}]}]}
-            ev_v = await sse_events(c, body("llava:7b")); ev_t = await sse_events(c, body("llama3.2:3b"))
+            def body(model, text=None): return {"endpoint": e.key, "model": model, "messages": [{"role": "user", "content": "what is this?",
+                "attachments": [{"name": "cat.jpg", "kind": "image", "image_b64": "QUJDRA==", **({"text": text} if text else {})}]}]}
+            ev_v = await sse_events(c, body("llava:7b", "SIGN: NO PARKING")); ev_t = await sse_events(c, body("llama3.2:3b", "SIGN: NO PARKING"))
+            ev_n = await sse_events(c, body("llama3.2:3b"))                                 # a picture with no readable text
         chats = app.state.s["chats"]
-        vision_call = next(x for x in chats if x["model"] == "llava:7b"); text_call = next(x for x in chats if x["model"] == "llama3.2:3b")
+        vision_call = next(x for x in chats if x["model"] == "llava:7b"); text_calls = [x for x in chats if x["model"] == "llama3.2:3b"]
         assert any(m.get("images") == ["QUJDRA=="] for m in vision_call["messages"] if m["role"] == "user") and not any("notice" in x for x in ev_v)
-        assert not any(m.get("images") for m in text_call["messages"]) and any("can't view images" in x.get("notice", "") for x in ev_t)
+        assert "NO PARKING" not in json.dumps(vision_call)                                    # the model sees the picture itself
+        assert not any(m.get("images") for t in text_calls for m in t["messages"])           # never sent to a model that can't see it ...
+        assert "NO PARKING" in json.dumps(text_calls[0]) and any(x.get("notice") == "Read as text" for x in ev_t)   # ... its recognised text is used
+        assert not any("error" in x for x in ev_t + ev_n) and any("done" in x for x in ev_n)  # and nothing ever stops the answer
         await e.svc.close()
 
 async def test_what_the_model_actually_received_contains_the_fenced_file_text(tmp_path):

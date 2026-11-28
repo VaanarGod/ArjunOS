@@ -104,14 +104,24 @@ async def test_images_go_to_vision_models_on_their_own_message(tmp_path):
     ev = await run(m, svc(tmp_path), msgs, supports_vision=True)
     sent = [x for x in m.calls[0] if x.role == "user"][-1]; assert sent.images_b64 == ("QUJD",) and not any("notice" in e for e in ev)
 
-async def test_images_are_dropped_with_a_notice_for_models_that_cannot_see(tmp_path):
-    m = Script(["Text only."]); msgs = [msg("what is this? also read this", att("cat.jpg", kind="image", image="QUJD"), att("n.txt", "notes here"))]
+async def test_models_that_cannot_see_get_the_recognised_text_quietly(tmp_path):
+    m = Script(["Text only."])
+    pic = att("cat.jpg", kind="image", image="QUJD"); pic["text"] = "A sign that says OPEN"
+    msgs = [msg("what is this? also read this", pic, att("n.txt", "notes here"))]
     ev = await run(m, svc(tmp_path), msgs, supports_vision=False)
-    assert any("can't view images" in e.get("notice", "") for e in ev) and all(not x.images_b64 for x in m.calls[0]) and "notes here" in prompt_text(m.calls[0])
+    assert all(not x.images_b64 for x in m.calls[0]) and "notes here" in prompt_text(m.calls[0]) and "says OPEN" in prompt_text(m.calls[0])
+    assert [e["notice"] for e in ev if "notice" in e] == ["Read as text"] and not any("error" in e for e in ev)
 
-async def test_unknown_vision_support_is_disclosed_but_images_are_still_sent(tmp_path):
+async def test_unknown_vision_support_still_sends_images_without_a_warning(tmp_path):
     m = Script(["?"]); ev = await run(m, svc(tmp_path), [msg("look", att("a.jpg", kind="image", image="QUJD"))], supports_vision=None)
-    assert any("couldn't confirm" in e.get("notice", "") for e in ev) and any(x.images_b64 for x in m.calls[0])
+    assert not any("notice" in e for e in ev) and any(x.images_b64 for x in m.calls[0])
+
+async def test_scanned_pdf_pages_go_to_a_vision_model_and_their_text_to_others(tmp_path):
+    pdf = att("scan.pdf", "--- Page 1 (read from the scan) ---\nTotal 99"); pdf["kind"] = "pdf"; pdf["page_images"] = ["P1", "P2"]
+    m = Script(["seen"]); await run(m, svc(tmp_path), [msg("total?", pdf)], supports_vision=True)
+    assert any(x.images_b64 == ("P1", "P2") for x in m.calls[0]) and "Total 99" in prompt_text(m.calls[0])
+    m2 = Script(["read"]); ev = await run(m2, svc(tmp_path), [msg("total?", pdf)], supports_vision=False)
+    assert all(not x.images_b64 for x in m2.calls[0]) and "Total 99" in prompt_text(m2.calls[0])
 
 async def test_file_text_is_never_written_to_memory(tmp_path):
     services = svc(tmp_path); await run(Script(["ok"]), services, [msg("summarize", att("a.txt", "private diary entry"))])

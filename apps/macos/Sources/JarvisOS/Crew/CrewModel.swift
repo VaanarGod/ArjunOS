@@ -85,6 +85,14 @@ struct GraphEdge: Identifiable, Equatable {
     var lastPulse: Date?
 }
 
+/// What the Crew screen shows in its middle: a crew run, a group chat (several models talking), or coding agents.
+enum CrewScreenMode: String, CaseIterable, Identifiable {
+    case crew = "Crew", group = "Group chat", coding = "Coding"
+    var id: String { rawValue }
+    var symbol: String { switch self { case .crew: "person.3.sequence"; case .group: "bubble.left.and.bubble.right"; case .coding: "chevron.left.forwardslash.chevron.right" } }
+    var short: String { switch self { case .crew: "Crew"; case .group: "Group"; case .coding: "Coding" } }
+}
+
 @MainActor @Observable
 final class CrewModel {
     struct InputFile: Identifiable {
@@ -134,6 +142,26 @@ final class CrewModel {
     var nodeOffsets: [String: CGSize] = [:]          // where you dragged nodes in the graph
     @ObservationIgnored private var dragBase: [String: CGSize] = [:]
     static let maxPanels = 4
+
+    // Crew screen: mode and the separate "Crew chats" history (never mixed into the main Chats)
+    var mode: CrewScreenMode = CrewScreenMode(rawValue: UserDefaults.standard.string(forKey: "crewScreenMode") ?? "") ?? .crew {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "crewScreenMode") }
+    }
+    var history: [CrewRunSummary] = []
+    var viewing: CrewRunRecord?                      // a past crew run shown read-only (nil = the live / new run)
+    private(set) var currentRunID: UUID?             // the history entry of the run in progress or just finished
+    let group = GroupChatModel()
+    @ObservationIgnored let historyStore: CrewHistoryStore? = try? CrewHistoryStore(directory: AppModel.supportDir.appendingPathComponent("crew-history"))
+
+    init() {
+        group.onTurnFinished = { [weak self] in self?.saveGroup() }
+        if let store = historyStore {
+            Task { [weak self] in
+                let list = await Task.detached(priority: .utility) { store.summaries() }.value
+                self?.history = list
+            }
+        }
+    }
 
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private var crewID: String?
@@ -209,7 +237,8 @@ final class CrewModel {
         if isImage {
             let b64 = await Task.detached { ImageProcessor.jpegBase64(from: data) }.value
             guard let b64 else { update { $0.state = .failed("This image couldn't be read.") }; return }
-            update { $0.kind = "image"; $0.images = [b64]; $0.state = .ready }
+            let seen = await ScanReader.imageOCR(data)                      // a worker whose model can't see pictures reads this text instead
+            update { $0.kind = "image"; $0.images = [b64]; $0.text = seen; $0.state = .ready }
             schedulePreview(); return
         }
         do {
@@ -218,14 +247,18 @@ final class CrewModel {
             var pages: Int?
             var images: [String] = []
             var note = ex.warning
+            var text = ex.text
             if isPDF, let doc = PDFDocument(data: data) {
                 pages = doc.pageCount
-                if ex.chars / max(doc.pageCount, 1) < 150 {                    // little or no text: a scan. Render the pages for a vision model.
-                    images = await Self.renderPages(doc, max: 24)
-                    note = (note.map { $0 + " " } ?? "") + (doc.pageCount > 24 ? "Scanned: only the first 24 of \(doc.pageCount) pages are read by vision." : "Scanned: pages are read by a vision model.")
+                if ex.chars / max(doc.pageCount, 1) < 150 {                    // little or no text: a scan
+                    images = await Self.renderPages(doc, max: 24)              // for a worker whose model can see pictures
+                    if let ocr = await ScanReader.appleOCR(pdf: data, maxPages: 24), !ocr.text.isEmpty {     // for every other worker: read on this Mac
+                        text = ScanPlan.merge(original: ex.text, ocr: ocr.text)
+                    }
+                    note = (note.map { $0 + " " } ?? "") + (doc.pageCount > 24 ? "Scanned: the first 24 of \(doc.pageCount) pages are used." : "Scanned: read as pictures or as recognised text.")
                 }
             }
-            update { $0.kind = ex.kind; $0.text = ex.text; $0.images = images; $0.pages = pages; $0.note = note; $0.state = .ready }
+            update { $0.kind = ex.kind; $0.text = text; $0.images = images; $0.pages = pages; $0.note = note; $0.state = .ready }
         } catch {
             update { $0.state = .failed(error.localizedDescription) }
         }
@@ -258,6 +291,9 @@ final class CrewModel {
         let req = CrewRequest(task: task, boss: boss, workerModels: workerRefs, inputs: inputs, preference: preference.rawValue, maxWorkers: maxWorkers, review: review)
         let bossAgent = CrewAgent(id: "boss", title: "Boss", model: boss, isBoss: true, browser: nil)
         agents = [bossAgent]
+        viewing = nil
+        currentRunID = UUID()
+        saveRun()
         runTask = Task { [weak self] in
             do {
                 for try await ev in try await c.crewStream(req) { self?.handle(ev) }
@@ -279,6 +315,97 @@ final class CrewModel {
         for t in browseTasks { t.cancel() }
         needsUser.removeAll()
         for a in agents where a.state == "working" || a.state == "queued" || a.state == "waiting_user" { a.state = "idle" }
+        saveRun(finished: true)
+    }
+
+    // MARK: Crew chats (history)
+
+    /// Writes the current run to the Crew chats list (at the start, so it shows right away, and again when it ends).
+    private func saveRun(finished: Bool = false) {
+        guard let id = currentRunID, let store = historyStore else { return }
+        var r = CrewRunRecord(id: id, kind: .crew, title: CrewRunRecord.title(for: task, fallback: "Crew run"), task: task)
+        if let old = history.first(where: { $0.id == id }) { r.createdAt = old.createdAt }
+        r.updatedAt = Date()
+        r.boss = bossRef; r.workers = workerRefs; r.files = files.map(\.name)
+        r.finalText = finalText; r.contextText = contextText; r.error = error; r.finished = finished
+        r.reports = workers.map { .init(title: $0.title, model: $0.model, state: $0.state, text: $0.report) }
+        r.activity = timeline.suffix(120).map(\.text)
+        let rec = r
+        Task { [weak self] in
+            let list = await Task.detached(priority: .utility) { (try? store.save(rec)) ?? [] }.value
+            if !list.isEmpty { self?.history = list }
+        }
+    }
+
+    /// Saves the group chat after each turn. The first turn creates its entry.
+    private func saveGroup() {
+        guard let store = historyStore, !group.bubbles.isEmpty else { return }
+        let id = group.recordID ?? UUID()
+        group.recordID = id
+        let firstUser = group.bubbles.first { $0.speaker == "user" }?.text ?? ""
+        var r = CrewRunRecord(id: id, kind: .group, title: CrewRunRecord.title(for: firstUser, fallback: "Group chat"))
+        if let old = history.first(where: { $0.id == id }) { r.createdAt = old.createdAt }
+        r.updatedAt = Date(); r.finished = true; r.error = group.error
+        r.messages = group.bubbles.map { .init(speaker: $0.speaker, name: $0.name, text: $0.text) }
+        r.transcript = group.transcript.map { .init(speaker: $0.speaker, name: $0.speaker, text: $0.content) }
+        r.seats = group.seats.map { .init(model: $0.model, persona: $0.persona) }
+        r.groupMode = group.mode; r.rounds = group.rounds; r.conclude = group.conclude
+        let rec = r
+        Task { [weak self] in
+            let list = await Task.detached(priority: .utility) { (try? store.save(rec)) ?? [] }.value
+            if !list.isEmpty { self?.history = list }
+        }
+    }
+
+    /// Opens an entry of the Crew chats list: a past crew run (read-only), the live run, or a group chat to continue.
+    func openHistory(_ s: CrewRunSummary) {
+        if s.kind == .crew {
+            mode = .crew
+            if s.id == currentRunID && !agents.isEmpty { viewing = nil; return }
+            viewing = historyStore?.load(s.id)
+        } else {
+            mode = .group
+            guard !group.running, let r = historyStore?.load(s.id) else { return }
+            group.load(r)
+        }
+    }
+
+    func deleteHistory(_ id: UUID) {
+        guard let store = historyStore else { return }
+        history = store.delete(id)
+        if viewing?.id == id { viewing = nil }
+        if group.recordID == id { group.recordID = nil }
+    }
+
+    /// A fresh crew run (or group chat), keeping the models you picked.
+    func startNew() {
+        switch mode {
+        case .crew:
+            viewing = nil
+            if !isRunning { reset(keepSetup: false); currentRunID = nil }
+        case .group: group.clear()
+        case .coding: break
+        }
+    }
+
+    /// Puts a past run's job and models back into the composer.
+    func runAgain(_ r: CrewRunRecord) {
+        guard !isRunning else { return }
+        viewing = nil
+        reset(keepSetup: false); currentRunID = nil
+        task = r.task; bossRef = r.boss ?? bossRef; workerRefs = r.workers
+        schedulePreview()
+    }
+
+    /// "Keep going in chat" for a past run.
+    func continueInChat(_ r: CrewRunRecord) {
+        guard let app, !r.finalText.isEmpty else { return }
+        app.newConversation()
+        var user = ChatMessage(role: "user", content: "Here is the crew's work on my earlier task: \(r.task)")
+        let text = String(r.contextText.prefix(600_000))
+        user.attachments = [Attachment(name: "Crew reports.md", kind: "text", bytes: text.utf8.count, text: text, note: r.contextText.count > 600_000 ? "Shortened to fit." : nil, chars: r.contextText.count)]
+        app.current.messages = [user, ChatMessage(role: "assistant", content: r.finalText, model: r.boss)]
+        app.selection = .chat
     }
 
     func reset(keepSetup: Bool) {
@@ -409,6 +536,12 @@ final class CrewModel {
         if panels.count > Self.maxPanels { panels.removeFirst(panels.count - Self.maxPanels) }
     }
     func closePanel(_ id: UUID) { panels.removeAll { $0.id == id } }
+
+    /// Frees the agents' browser tabs (each holds a WKWebView and its web process) when no run is using them.
+    func releaseIdleBrowsers() {
+        guard !isRunning else { return }
+        for a in agents { if let b = a.browser { for t in b.tabs { b.closeTab(t.id, persistNow: false) } } }
+    }
     func setPanelKind(_ id: UUID, _ kind: PanelKind) {
         guard let i = panels.firstIndex(where: { $0.id == id }) else { return }
         panels[i].kind = kind

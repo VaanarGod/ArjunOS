@@ -123,7 +123,8 @@ final class FloatingTests: XCTestCase {
         let far = CGRect(x: 500, y: 400, width: 96, height: 96)
         XCTAssertEqual(FloatingLayout.settle(far, visible: screen, snap: true), far)
         XCTAssertEqual(FloatingLayout.settle(near, visible: screen, snap: false), near)
-        XCTAssertTrue(screen.contains(FloatingLayout.settle(CGRect(x: 2000, y: 2000, width: 96, height: 96), visible: screen, snap: true)))
+        let corner = FloatingLayout.settle(CGRect(x: 2000, y: 2000, width: 96, height: 96), visible: screen, snap: true)
+        XCTAssertTrue(screen.contains(corner.insetBy(dx: FloatingLayout.petMargin, dy: FloatingLayout.petMargin)))   // the pet itself stays on screen; only its transparent margin may hang over
     }
     func testChatOpensBesidePet() {
         let size = CGSize(width: 380, height: 540)

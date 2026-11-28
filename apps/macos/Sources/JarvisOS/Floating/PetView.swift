@@ -79,7 +79,7 @@ extension FloatingAssistantController {
         modes.submenu = sub; menu.addItem(modes)
         menu.addItem(.separator())
         add("Open ArjunOS") { [weak self] in self?.openMainWindow(section: .chat) }
-        add("Floating Assistant Settings…") { [weak self] in self?.openMainWindow(section: .settings, settings: .floating) }
+        add("Floating Assistant Settings…") { [weak self] in self?.openMainWindow(settings: .floating) }
         return menu
     }
 }

@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: Apache-2.0
+// The phone side of Remote access: talks to the Mac's companion server (workspace/companion, /api/companion/...) with the
+// chat-scoped token from the pairing QR. Used by the iPhone app in apps/ios; builds on macOS too (and is unit-tested there).
+import Foundation
+
+/// What the pairing QR on the Mac contains: either `http://host:port/#t=TOKEN` or the JSON `{"v":1,"host":..,"port":..,"token":..}`.
+public struct CompanionPairingInfo: Codable, Sendable, Equatable {
+    public var host: String
+    public var port: Int
+    public var token: String
+    public init(host: String, port: Int, token: String) { self.host = host; self.port = port; self.token = token }
+
+    public var baseURL: URL? { URL(string: "http://\(host.contains(":") ? "[\(host)]" : host):\(port)") }
+
+    /// Parses a scanned or pasted pairing code. Only private-network hosts are accepted (LAN, Tailscale, localhost).
+    public static func parse(_ raw: String) -> CompanionPairingInfo? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("{"), let d = text.data(using: .utf8),
+           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+           let host = j["host"] as? String, let port = (j["port"] as? Int) ?? Int("\(j["port"] ?? "")"), let token = j["token"] as? String {
+            return validated(CompanionPairingInfo(host: host, port: port, token: token))
+        }
+        guard let u = URLComponents(string: text), let host = u.host, let port = u.port, let frag = u.fragment else { return nil }
+        let token = frag.split(separator: "&").first { $0.hasPrefix("t=") }.map { String($0.dropFirst(2)) }
+        guard let token, !token.isEmpty else { return nil }
+        return validated(CompanionPairingInfo(host: host, port: port, token: token))
+    }
+
+    static func validated(_ p: CompanionPairingInfo) -> CompanionPairingInfo? {
+        guard (1...65535).contains(p.port), p.token.count >= 16, isPrivateHost(p.host) else { return nil }
+        return p
+    }
+
+    /// 10/8, 172.16/12, 192.168/16, 100.64/10 (Tailscale), 127/8, *.local, *.ts.net and fd7a:115c:a1e0::/48 (Tailscale IPv6).
+    public static func isPrivateHost(_ h: String) -> Bool {
+        let host = h.lowercased()
+        if host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".ts.net") { return true }
+        if host.hasPrefix("fd7a:115c:a1e0:") || host == "::1" { return true }
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else { return false }
+        switch (parts[0], parts[1]) {
+        case (10, _), (127, _), (192, 168): return true
+        case (172, 16...31): return true
+        case (100, 64...127): return true
+        default: return false
+        }
+    }
+}
+
+public struct CompanionModel: Codable, Sendable, Equatable, Identifiable, Hashable {
+    public var ref: String; public var id: String; public var endpoint: String; public var local: Bool
+}
+
+public struct CompanionPing: Codable, Sendable { public var ok: Bool; public var name: String; public var device: String }
+
+public enum CompanionError: Error, LocalizedError, Equatable {
+    case notPaired, unauthorized, unreachable(String), server(String)
+    public var errorDescription: String? {
+        switch self {
+        case .notPaired: "Pair with your Mac first: on the Mac, Settings → Remote access → Pair a phone."
+        case .unauthorized: "The Mac no longer accepts this phone. Pair it again."
+        case .unreachable(let m): "Can't reach your Mac (\(m)). Is ArjunOS open, Remote access on, and this phone on the same Wi-Fi or Tailscale?"
+        case .server(let m): m
+        }
+    }
+}
+
+/// Client for the Mac's companion API. Stateless apart from the pairing; safe to share.
+public struct CompanionClient: Sendable {
+    public let pairing: CompanionPairingInfo
+    let session: URLSession
+    public init(pairing: CompanionPairingInfo, session: URLSession = .shared) { self.pairing = pairing; self.session = session }
+
+    func request(_ path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 15) throws -> URLRequest {
+        guard let base = pairing.baseURL, let url = URL(string: path, relativeTo: base) else { throw CompanionError.notPaired }
+        var r = URLRequest(url: url, timeoutInterval: timeout)
+        r.httpMethod = method
+        r.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
+        if let body { r.httpBody = body; r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        return r
+    }
+
+    func check(_ resp: URLResponse, _ data: Data) throws {
+        guard let http = resp as? HTTPURLResponse else { throw CompanionError.unreachable("no answer") }
+        if http.statusCode == 401 { throw CompanionError.unauthorized }
+        guard (200..<300).contains(http.statusCode) else {
+            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]).flatMap { ($0["detail"] ?? $0["error"]) as? String }
+            throw CompanionError.server(msg ?? "The Mac answered \(http.statusCode).")
+        }
+    }
+
+    func get<T: Decodable>(_ path: String, as: T.Type) async throws -> T {
+        let (data, resp): (Data, URLResponse)
+        do { (data, resp) = try await session.data(for: try request(path)) } catch let e as CompanionError { throw e } catch { throw CompanionError.unreachable(error.localizedDescription) }
+        try check(resp, data)
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    public func ping() async throws -> CompanionPing { try await get("/api/companion/ping", as: CompanionPing.self) }
+
+    struct ModelList: Decodable { var models: [CompanionModel] }
+    public func models() async throws -> [CompanionModel] { try await get("/api/companion/models", as: ModelList.self).models }
+
+    struct ChatBody: Encodable { struct M: Encodable { var role: String; var content: String }; var model: String; var messages: [M] }
+    public enum ChatEvent: Sendable, Equatable { case delta(String), done, error(String) }
+
+    /// Streams one answer. `messages` are the conversation so far (user / assistant), oldest first.
+    public func chat(model: String, messages: [ChatMessage]) -> AsyncThrowingStream<ChatEvent, Error> {
+        let body = ChatBody(model: model, messages: messages.filter { $0.role == "user" || $0.role == "assistant" }.suffix(40).map { .init(role: $0.role, content: $0.content) })
+        let session = self.session
+        let req: URLRequest? = try? request("/api/companion/chat", method: "POST", body: try? JSONEncoder().encode(body), timeout: 600)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                guard let req else { continuation.finish(throwing: CompanionError.notPaired); return }
+                do {
+                    let (bytes, resp) = try await session.bytes(for: req)
+                    if let http = resp as? HTTPURLResponse, http.statusCode == 401 { throw CompanionError.unauthorized }
+                    if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw CompanionError.server("The Mac answered \(http.statusCode).") }
+                    for try await line in bytes.lines {
+                        guard let payload = SSE.dataPayload(line), let d = payload.data(using: .utf8),
+                              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
+                        if let t = j["delta"] as? String { continuation.yield(.delta(t)) }
+                        if let e = j["error"] { continuation.yield(.error("\(e)")) }
+                        if j["done"] as? Bool == true { continuation.yield(.done) }
+                    }
+                    continuation.finish()
+                } catch is CancellationError { continuation.finish() }
+                catch let e as CompanionError { continuation.finish(throwing: e) }
+                catch { continuation.finish(throwing: CompanionError.unreachable(error.localizedDescription)) }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}

@@ -91,6 +91,7 @@ class MemoryStore:
         self._db.row_factory = sqlite3.Row
         self._lock = threading.RLock()
         self._clock, self._embedder = clock, embedder
+        self._inline_embed = True                 # an embedder given here embeds on add(); set_embedder() defers it to embed_pending()
         self._listeners: list = []
         with self._lock:
             self._db.executescript(_SCHEMA)
@@ -110,6 +111,63 @@ class MemoryStore:
     @property
     def schema_version(self) -> int:
         return int(self._db.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0])
+
+    # ---------- semantic search (embeddings) ----------
+    SEMANTIC_MIN = 0.45                           # cosine below this is not a "meaning" match on its own (it still re-ranks keyword hits)
+
+    @property
+    def embedder(self):
+        return self._embedder
+
+    def set_embedder(self, embedder, model_id: str | None = None, *, inline: bool = False) -> None:
+        """Switch semantic search on (or off with None). A different model than last time marks every vector stale: vectors from two
+        models are not comparable. With inline=False new memories are embedded later by embed_pending() (a background worker),
+        so saving a memory never waits for the model."""
+        with self._lock:
+            self._embedder, self._inline_embed = embedder, inline
+            if embedder is not None and model_id:
+                row = self._db.execute("SELECT v FROM meta WHERE k='embed_model'").fetchone()
+                if row and row[0] != model_id:
+                    self._db.execute("UPDATE memories SET embedding_status='stale' WHERE embedding_status='embedded'")
+                self._db.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('embed_model',?)", (model_id,))
+                self._db.commit()
+
+    def embed_pending(self, limit: int = 32) -> int:
+        """Embed up to `limit` memories that have no current vector. Returns how many were embedded (0 = nothing left, or the model failed)."""
+        emb = self._embedder
+        if emb is None: return 0
+        with self._lock:
+            rows = self._db.execute("SELECT id,content,content_hash FROM memories WHERE embedding_status IN ('none','pending','stale') "
+                                    "ORDER BY created DESC LIMIT ?", (limit,)).fetchall()
+        if not rows: return 0
+        texts = [r["content"] for r in rows]
+        try:
+            vecs = emb.embed(texts) if hasattr(emb, "embed") else [emb(t) for t in texts]
+        except Exception:
+            return 0
+        with self._lock:
+            for r, v in zip(rows, vecs):                 # only if the text did not change meanwhile
+                self._db.execute("UPDATE memories SET embedding=?, embedding_status='embedded' WHERE id=? AND content_hash=?",
+                                 (json.dumps(v), r["id"], r["content_hash"]))
+            self._db.commit()
+        return len(rows)
+
+    def embedding_stats(self) -> dict:
+        with self._lock:
+            by = {r[0]: r[1] for r in self._db.execute("SELECT embedding_status,COUNT(*) FROM memories GROUP BY embedding_status")}
+            row = self._db.execute("SELECT v FROM meta WHERE k='embed_model'").fetchone()
+        return {"by_status": by, "embedded": by.get("embedded", 0),
+                "pending": sum(by.get(k, 0) for k in ("none", "pending", "stale")), "failed": by.get("failed", 0),
+                "model": row[0] if row else None}
+
+    def _query_vec(self, query: str):
+        emb = self._embedder
+        if emb is None: return None
+        try:
+            v = emb.query(query) if hasattr(emb, "query") else emb(query)
+            return v or None
+        except Exception:
+            return None                                  # keyword search still works
 
     # ---------- create ----------
     def add(self, content: str, *, category: str, source: str = "user", project: str | None = None,
@@ -149,11 +207,13 @@ class MemoryStore:
             mid = "mem_" + uuid.uuid4().hex[:16]
             conf = confidence if confidence is not None else SOURCE_TRUST.get(source, 0.5)
             emb, est = None, "none"
-            if self._embedder:
+            if self._embedder and self._inline_embed:
                 try:
                     emb, est = json.dumps(self._embedder(content)), "embedded"
                 except Exception:
                     est = "failed"
+            elif self._embedder:
+                est = "pending"
             self._db.execute(
                 "INSERT INTO memories(id,category,content,content_hash,subject_key,status,created,source,source_ref,provenance,"
                 "project,agent_id,visibility,confidence,sensitivity,expires,embedding_status,embedding,conflicts_with)"
@@ -207,22 +267,41 @@ class MemoryStore:
         with self._lock:
             rows = self._db.execute(sql, [fq, *args, limit * 4]).fetchall()
         now, hits = self._clock(), []
-        qvec = self._embedder(query) if self._embedder else None
-        best_bm = max((-r["bm"] for r in rows), default=0.0)          # bm25: more negative = better match
-        for r in rows:
+        qvec = self._query_vec(query)
+        rows = [(r, True) for r in rows]
+        if qvec:                                          # meaning matches that share no keyword with the question
+            seen = {r["id"] for r, _ in rows}
+            vw, va = self._visible_sql(project, agent_id, include_unconfirmed)
+            if categories:
+                vw += f" AND category IN ({','.join('?' * len(categories))})"; va += list(categories)
+            with self._lock:
+                cand = self._db.execute(f"SELECT *, 0.0 AS bm FROM memories WHERE embedding_status='embedded' AND {vw} "
+                                        "ORDER BY created DESC LIMIT 20000", va).fetchall()
+            scored = []
+            for r in cand:
+                if r["id"] in seen: continue
+                c = _cos(qvec, json.loads(r["embedding"]))
+                if c >= self.SEMANTIC_MIN: scored.append((c, r))
+            scored.sort(key=lambda t: -t[0])
+            rows += [(r, False) for _, r in scored[:limit * 2]]
+        best_bm = max((-r["bm"] for r, kw in rows if kw), default=0.0)          # bm25: more negative = better match
+        for r, kw in rows:
             m = self._row(r)
             # every FTS hit is a keyword match (baseline 0.5); bm25 only ranks among matches (BM25 collapses on tiny corpora)
-            lexical = 0.5 + (0.5 * (-r["bm"]) / best_bm if best_bm > 0 else 0.0)
+            lexical = (0.5 + (0.5 * (-r["bm"]) / best_bm if best_bm > 0 else 0.0)) if kw else 0.0
             age_days = max(0.0, (now - (m.last_accessed or m.created)) / 86400)
             recency = 1.0 / (1.0 + age_days / 30.0)
             trust = SOURCE_TRUST.get(m.source, 0.5)
             semantic = 0.0
-            if qvec and r["embedding"]:
+            if qvec and r["embedding"] and r["embedding_status"] in ("embedded", None):
                 semantic = max(0.0, _cos(qvec, json.loads(r["embedding"])))
-            score = 0.55 * lexical + 0.15 * recency + 0.15 * trust * m.confidence + 0.15 * semantic
+            if qvec:                                      # semantic search on: meaning counts as much as wording
+                score = 0.40 * lexical + 0.15 * recency + 0.15 * trust * m.confidence + 0.30 * semantic
+            else:
+                score = 0.55 * lexical + 0.15 * recency + 0.15 * trust * m.confidence + 0.15 * semantic
             hits.append(Hit(m, score, {"lexical": round(lexical, 3), "recency": round(recency, 3),
                                        "source_trust": trust, "confidence": m.confidence,
-                                       "semantic": round(semantic, 3), "source": m.source, "source_ref": m.source_ref,
+                                       "semantic": round(semantic, 3), "keyword": kw, "source": m.source, "source_ref": m.source_ref,
                                        "status": m.status, "project": m.project, "conflicts_with": m.conflicts_with}))
         hits.sort(key=lambda h: -h.score)
         out = hits[:limit]

@@ -9,7 +9,22 @@ extension Notification.Name {
 /// Finding, showing and watching the one main window.
 @MainActor
 enum AppWindows {
-    static func isMain(_ w: NSWindow) -> Bool { w.canBecomeMain && !(w is NSPanel) && w.level == .normal }
+    static func isMain(_ w: NSWindow) -> Bool {
+        w.canBecomeMain && !(w is NSPanel) && w.level == .normal && !auxiliary.contains(w) && w.identifier?.rawValue.hasPrefix("settings") != true
+    }
+    /// Windows that are not the main window (the Settings window). Weak, so a closed window drops out on its own.
+    static let auxiliary = NSHashTable<NSWindow>.weakObjects()
+
+    /// Opens (or brings forward) the separate Settings window.
+    static func showSettings(_ openWindow: OpenWindowAction) {
+        if let w = auxiliary.allObjects.first(where: { $0.isVisible || $0.isMiniaturized }) {
+            if w.isMiniaturized { w.deminiaturize(nil) }
+            w.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: "settings")
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
     static func mainWindow() -> NSWindow? { NSApp.windows.first { isMain($0) } }
     static var isMainVisible: Bool { NSApp.windows.contains { isMain($0) && $0.isVisible && !$0.isMiniaturized } }
     /// Completely covered by other windows (or on another Space): nothing in it can be seen, so nothing in it should animate.
@@ -84,6 +99,7 @@ struct MenuBarLabel: View {
         Image(nsImage: MenuBarIcon.image(for: model.menuState, frame: model.menuFrame))
             .accessibilityLabel("\(model.assistantName): \(model.menuState.label)")
             .onReceive(NotificationCenter.default.publisher(for: .arjunOpenMainWindow)) { _ in AppWindows.show(openWindow) }
+            .onReceive(NotificationCenter.default.publisher(for: .arjunOpenSettings)) { _ in AppWindows.showSettings(openWindow) }
     }
 }
 

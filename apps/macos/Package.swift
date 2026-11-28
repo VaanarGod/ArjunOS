@@ -5,7 +5,7 @@ import PackageDescription
 
 let package = Package(
     name: "JarvisOS",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v14), .iOS(.v17)],          // iOS: only JarvisCore, for the iPhone companion app in apps/ios
     products: [
         .library(name: "JarvisCore", targets: ["JarvisCore"]),
         .executable(name: "JarvisOS", targets: ["JarvisOS"]),

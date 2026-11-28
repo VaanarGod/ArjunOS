@@ -83,7 +83,7 @@ It is **not** the full "personal AI operating system" from the original brief. R
 1. You type; the app sends the conversation (plus any attachments) to `POST /v1/chat`.
 2. **Remember?** If you said "remember …", the model writes a short note, which is saved.
 3. **Memory:** notes that genuinely match your question are offered to the model.
-4. **Files:** attached text is split fairly across files and cut to the most relevant excerpts; images go only to vision models.
+4. **Files:** attached text is split fairly across files and cut to the most relevant excerpts; images and scanned pages go to the model when it can see them; otherwise their text, recognised on the Mac, is used instead.
 5. **Web search:** if you said "search for …" or the question is time-sensitive, a short query goes to DuckDuckGo (if you consented).
 6. The model replies. If it starts its reply with a tool tag (`<search>`, `<recall>`, `<tool …>`), the bridge runs that tool, feeds back the result, and lets the model continue (max 3 rounds).
 7. Everything the assistant did streams back as events (search, memory, files, tool calls, approvals) so the chat can show it.
@@ -271,7 +271,7 @@ Method worth knowing:
 13. **Docs from the brief still unwritten:** `architecture.md`, `installation.md`, `configuration.md`, `privacy.md`, `memory.md`, `voice.md`, `plugins.md`, `troubleshooting.md`, SECURITY.md, CONTRIBUTING.md.
 
 **Gaps within what exists**
-- **PDF pages as images / OCR:** scanned PDFs and charts inside PDFs cannot be read (a vision model could, if pages were rendered to images — offered, not built).
+- **PDF pages as images / OCR:** built since: scanned pages are read on the Mac (Apple Vision) and also sent as pictures to models that can see them.
 - MCP: no legacy SSE transport, no OAuth for remote servers.
 - Excel: first 8 sheets, 400 rows × 40 columns each; no PowerPoint, no legacy Office.
 - Router profiles exist but the chat uses your selected model directly.
@@ -316,7 +316,7 @@ scripts/package.sh --open  # builds dist/Jarvis OS.app and the .dmg, launches it
 
 ## 12. Suggested next steps (in order of value)
 1. **Confirm what you have not yet exercised:** a math answer and a table (renderer in real WebKit), remember → recall, an MCP server file end to end, a Word/Excel attachment. Report anything that looks off.
-2. **PDF pages as images** (no OCR needed with a vision model) to cover scans and charts.
+2. **PDF pages as images**: done (see implementation-status, round 2).
 3. **Keychain-backed MCP secrets** and conversation export/regenerate (small, high daily value).
 4. **Voice:** whisper.cpp + system speech first (Piper as a separate process later).
 5. **Scheduler and a setup wizard.**

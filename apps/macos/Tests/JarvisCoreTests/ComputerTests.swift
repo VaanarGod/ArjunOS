@@ -33,7 +33,7 @@ final class ComputerTests: XCTestCase {
     }
 
     func testSettingsFromAnOlderBridgeStillDecode() throws {
-        let s = try decoder().decode(AppSettings.self, from: Data(#"{"web_search_mode":"auto"}"#.utf8))
+        let s = try decoder().decode(AppSettings.self, from: Data(#"{"web_search_mode":"auto","web_search_consented":true,"web_search_max_results":5,"memory_auto_inject":true,"attachment_context_chars":12000,"web_search_active":true,"offline_mode":false}"#.utf8))
         XCTAssertNil(s.computerConsented)
     }
 

@@ -27,9 +27,32 @@ def serve(app: FastAPI):
         server.should_exit = True; th.join(timeout=5)
 
 
-def fake_ollama(models=("llama3.2:3b", "qwen2.5-coder:7b")) -> FastAPI:
-    app = FastAPI(); state = {"models": list(models)}; app.state.s = state
-    caps = {"llama3.2:3b": ["completion", "tools"], "qwen2.5-coder:7b": ["completion"], "llava:7b": ["completion", "vision"]}
+CONCEPTS = (("cat", "feline", "kitten", "kitty"), ("car", "vehicle", "automobile", "truck"), ("money", "finance", "budget", "salary"), ("doctor", "medical", "health", "clinic"))
+
+
+def toy_embed(text: str) -> list:
+    """A deterministic stand-in for an embedding model: one dimension per concept group, so synonyms share a direction."""
+    low = text.lower()
+    return [float(sum(low.count(w) for w in group)) for group in CONCEPTS] + [0.05]
+
+
+def fake_ollama(models=("llama3.2:3b", "qwen2.5-coder:7b"), *, legacy_embed: bool = False) -> FastAPI:
+    app = FastAPI(); state = {"models": list(models), "embed_calls": 0}; app.state.s = state
+    caps = {"llama3.2:3b": ["completion", "tools"], "qwen2.5-coder:7b": ["completion"], "llava:7b": ["completion", "vision"], "nomic-embed-text:latest": ["embedding"]}
+
+    if not legacy_embed:
+        @app.post("/api/embed")
+        async def embed(req: Request):
+            b = await req.json(); state["embed_calls"] += 1
+            if b.get("model") not in state["models"]: return JSONResponse({"error": f"model '{b.get('model')}' not found"}, 404)
+            inp = b["input"] if isinstance(b["input"], list) else [b["input"]]
+            return {"model": b["model"], "embeddings": [toy_embed(t) for t in inp]}
+
+    @app.post("/api/embeddings")
+    async def embeddings(req: Request):
+        b = await req.json(); state["embed_calls"] += 1
+        if b.get("model") not in state["models"]: return JSONResponse({"error": "model not found"}, 404)
+        return {"embedding": toy_embed(b["prompt"])}
 
     @app.get("/api/version")
     def version(): return {"version": "0.99.0-mock"}

@@ -61,6 +61,7 @@ struct McpView: View {
                                onEdit: { editing = EditTarget(name: s.name, text: s.configText ?? "", isNew: false) },
                                onDelete: { toDelete = s }, onApprove: { toApprove = s }, onError: { banner = $0 })
                 }
+                if !model.mcpServers.isEmpty { ToolCallingCard() }
             }
             .padding(24).frame(maxWidth: 860).frame(maxWidth: .infinity)
         }
@@ -109,6 +110,7 @@ private struct ServerCard: View {
                 Text(server.summary).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(3)
                 ForEach(server.warnings, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Color.orange) }
                 if !server.envNames.isEmpty { Text("Passes: " + server.envNames.joined(separator: ", ")).font(.caption).foregroundStyle(.tertiary) }
+                KeychainSecretsLabel(server: server.name, refresh: server.configText ?? "")
             }
             if let e = server.connectionError { ErrorStrip(text: e) }
             if server.state == "failed", !server.logTail.isEmpty {
@@ -173,7 +175,7 @@ private struct ServerEditor: View {
             }
             TextEditor(text: $target.text).glassEditor(monospaced: true, minHeight: 220)
             if let e = error { Text(e).font(.callout).foregroundStyle(Color.red).textSelection(.enabled) }
-            Text("Saved as its own file. Env values and headers are stored in that file, readable only by you.").font(.caption).foregroundStyle(.secondary)
+            Text("Saved as its own file. Keys, tokens and passwords in env values and headers are moved to the macOS Keychain when you save; the file keeps a “keychain:…” reference. To change one, replace the reference with the new value.").font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
@@ -191,5 +193,85 @@ private struct ServerEditor: View {
         if target.isNew { err = await model.importMCP(text: target.text, name: name.isEmpty ? nil : name, overwrite: false) }
         else { err = await model.saveMCP(name: target.name, text: target.text) }
         if let err { error = err } else { close() }
+    }
+}
+
+
+/// How tools are offered to a model, and a log of every step between a model and a tool. The log says who acted on each line: "MODEL ASKED" is only the model
+/// asking, "RAN" is the app really running the tool.
+private struct ToolCallingCard: View {
+    @Environment(AppModel.self) private var model
+    @State private var openTurn: String?
+
+    private var mode: String { model.settings?.mcpToolMode ?? "auto" }
+    private var budget: Int { model.settings?.mcpToolBudgetChars ?? 3600 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Tool calling").font(.headline)
+            Text("Models with built-in function calling use it; others are given the tools in the prompt. Small models do better with fewer, shorter tool descriptions.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Picker("How tools are offered", selection: Binding(get: { mode }, set: { v in Task { await model.updateMCPSettings(mode: v) } })) {
+                    Text("Automatic").tag("auto"); Text("Function calling").tag("native"); Text("In the prompt").tag("text")
+                }.frame(maxWidth: 320)
+                Picker("Tool description size", selection: Binding(get: { budget }, set: { v in Task { await model.updateMCPSettings(budget: v) } })) {
+                    Text("Small (1,800)").tag(1800); Text("Standard (3,600)").tag(3600); Text("Large (8,000)").tag(8000)
+                    if ![1800, 3600, 8000].contains(budget) { Text("Custom (\(budget))").tag(budget) }
+                }.frame(maxWidth: 320)
+            }
+            HStack {
+                Text("Tool-call log").font(.subheadline.bold())
+                Spacer()
+                Button { Task { await model.refreshMCPTrace() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }.controlSize(.small)
+                Button(role: .destructive) { Task { await model.clearMCPTrace() } } label: { Label("Clear", systemImage: "trash") }.controlSize(.small)
+                    .disabled(model.mcpTrace?.entries.isEmpty ?? true)
+            }
+            if let t = model.mcpTrace, !t.turns.isEmpty {
+                ForEach(t.turns.reversed()) { turn in
+                    DisclosureGroup(isExpanded: Binding(get: { openTurn == turn.turn }, set: { openTurn = $0 ? turn.turn : nil })) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(t.entries.filter { $0.turn == turn.turn }) { e in LogLine(entry: e) }
+                        }.padding(.top, 4)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(turn.query.isEmpty ? "(no request)" : turn.query).lineLimit(1)
+                            Spacer()
+                            Text("\(turn.mode) · asked \(turn.requested) · ran \(turn.executed)" + (turn.rejected > 0 ? " · refused \(turn.rejected)" : ""))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.font(.callout)
+                }
+                let other = t.entries.filter { $0.turn.isEmpty }
+                if !other.isEmpty {
+                    DisclosureGroup("Servers (\(other.count))") {
+                        VStack(alignment: .leading, spacing: 4) { ForEach(other.suffix(40)) { e in LogLine(entry: e) } }.padding(.top, 4)
+                    }.font(.callout)
+                }
+            } else {
+                Text("Nothing yet. After a chat that uses a tool, press Refresh.").font(.caption).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.4)))
+        .task { await model.refreshMCPTrace() }
+    }
+}
+
+private struct LogLine: View {
+    let entry: ToolTraceEntry
+    @State private var open = false
+    private var ran: Bool { entry.executed == true }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(entry.label).font(.caption2.bold().monospaced()).padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(ran ? Color.green.opacity(0.25) : entry.label.hasPrefix("NOT RUN") ? Color.orange.opacity(0.25) : Color.secondary.opacity(0.18)))
+                Text(entry.summary).font(.caption).lineLimit(open ? nil : 2).textSelection(.enabled)
+                Spacer(minLength: 0)
+                Button { open.toggle() } label: { Image(systemName: open ? "chevron.up" : "chevron.down") }.buttonStyle(.plain).foregroundStyle(.secondary)
+            }
+            if open { Text(entry.detail).font(.caption2.monospaced()).textSelection(.enabled).padding(6).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.06)) }
+        }
     }
 }

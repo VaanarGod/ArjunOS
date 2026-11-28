@@ -57,6 +57,9 @@ class ChatMessage:
     content: str
     images_b64: tuple = ()
     attachments: tuple = ()             # app-level file attachments (dicts: name/kind/text/image_b64/note); turned into context by the chat layer
+    tool_calls: tuple = ()              # assistant message that asked for tools: dicts {"id", "name", "arguments": dict}  (native function calling)
+    tool_call_id: str = ""              # role == "tool": which call this is the result of
+    tool_name: str = ""                 # role == "tool": the function name the result belongs to
 
 
 @dataclass
@@ -67,6 +70,7 @@ class ChatChunk:
     completion_tokens: int | None = None
     finish_reason: str | None = None
     thinking: bool = False          # the model is reasoning (no visible text yet); proves it is alive
+    tool_calls: list | None = None  # native function calls the model made: dicts {"id", "name", "arguments": dict | str}; arguments is raw text when the engine sends JSON text
 
 
 @dataclass

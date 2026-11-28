@@ -2,154 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import JarvisCore
 
-/// Crew: one boss agent splits a job, small worker agents do the pieces (each with its own browser panel),
-/// and the boss assembles the answer. Which models are awake depends on this Mac's free memory.
-struct CrewView: View {
-    @Environment(AppModel.self) private var model
-    @State private var dropTargeted = false
-
-    var body: some View {
-        let crew = model.crew
-        HStack(spacing: 0) {
-            CrewSetup().frame(width: 344)
-            Divider().opacity(0.4)
-            CrewStage()
-        }
-        .overlay { if dropTargeted { DropOverlay() } }
-        .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted) { providers in
-            guard !crew.isRunning else { return false }
-            for p in providers where p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                p.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                    var url: URL?
-                    if let d = item as? Data { url = URL(dataRepresentation: d, relativeTo: nil) } else if let u = item as? URL { url = u }
-                    if let url { Task { @MainActor in crew.addFiles([url]) } }
-                }
-            }
-            return true
-        }
-        .task {                                                      // keep the memory meter live while this screen is visible
-            while !Task.isCancelled { if !model.windowIdle { await crew.refreshResources() }; try? await Task.sleep(nanoseconds: 3_000_000_000) }
-        }
-        .onAppear { crew.attach(model); crew.schedulePreview() }
-        .onChange(of: crew.bossRef) { _, _ in crew.schedulePreview() }
-        .onChange(of: crew.workerRefs) { _, _ in crew.schedulePreview() }
-        .onChange(of: crew.preference) { _, _ in crew.schedulePreview() }
-    }
-}
-
-// MARK: - Setup column
-
-private struct CrewSetup: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        @Bindable var crew = model.crew
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Crew").font(.title2.weight(.semibold))
-                    Text("Give the boss a job. It splits it up, small workers do the reading, and the boss puts the answer together.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-
-                section("The job") {
-                    ZStack(alignment: .topLeading) {
-                        TextEditor(text: $crew.task).font(.system(size: 13)).scrollContentBackground(.hidden)
-                            .frame(minHeight: 96, maxHeight: 160).padding(6)
-                        if crew.task.isEmpty {
-                            Text("e.g. Read these PDFs and tell me how they differ.").font(.system(size: 13)).foregroundStyle(.tertiary)
-                                .padding(.horizontal, 12).padding(.vertical, 14).allowsHitTesting(false)
-                        }
-                    }
-                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .disabled(crew.isRunning)
-                }
-
-                section("Files") {
-                    if crew.files.isEmpty {
-                        Button { crew.pickFiles() } label: {
-                            VStack(spacing: 6) {
-                                Image(systemName: "doc.badge.plus").font(.title2).foregroundStyle(.secondary)
-                                Text("Drop PDFs, images or documents here").font(.caption).foregroundStyle(.secondary)
-                                Text("or click to choose").font(.caption2).foregroundStyle(.tertiary)
-                            }
-                            .frame(maxWidth: .infinity).padding(.vertical, 18)
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 4])).foregroundStyle(Theme.hairline))
-                        }.buttonStyle(.plain).disabled(crew.isRunning)
-                    } else {
-                        VStack(spacing: 6) {
-                            ForEach(crew.files) { f in FileRow(file: f) }
-                            Button { crew.pickFiles() } label: { Label("Add more", systemImage: "plus").font(.caption) }
-                                .buttonStyle(.plain).foregroundStyle(Theme.accent).disabled(crew.isRunning || crew.files.count >= 12)
-                        }
-                    }
-                }
-
-                section("Models") {
-                    LabeledMenu(title: "Boss", systemImage: "crown") {
-                        CrewModelMenu(selection: $crew.bossRef, autoLabel: nil)
-                    }
-                    LabeledMenu(title: "Workers", systemImage: "person.3") { CrewWorkerPicker() }
-                    Text(crew.workerRefs.isEmpty ? "Workers use the smallest installed model that can do the job (a vision model for scanned pages). Long files are still split between workers. You can also pick a model for a single file above."
-                         : crew.workerRefs.count == 1 ? "Every worker uses this model unless you pick a different one for a file."
-                         : "All \(crew.workerRefs.count) models are put to work. Long files are cut into parts so each one gets a share; faster, smaller models read more.")
-                        .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    CrewLayoutCard(layout: crew.isRunning ? nil : crew.preview?.layout)
-                }
-
-                section("Memory") {
-                    DropdownPicker(options: CrewPreference.allCases.map { SettingOption(value: $0, title: $0.title, subtitle: $0.summary) },
-                                   selection: $crew.preference, minWidth: 200, menuWidth: 340)
-                        .disabled(crew.isRunning)
-                    Toggle("The boss reviews the reports", isOn: $crew.review).disabled(crew.isRunning)
-                    Text("Before writing the final answer the boss checks each report against its job, sends weak ones back once, and can add workers for anything missing.")
-                        .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    CrewPlanCard(plan: crew.isRunning ? crew.plan : (crew.preview?.plan ?? crew.plan), error: crew.previewError)
-                    MemoryMeter()
-                }
-
-                actions
-            }
-            .padding(18)
-        }
-    }
-
-    @ViewBuilder private var actions: some View {
-        let crew = model.crew
-        if crew.isRunning {
-            Button { crew.cancel() } label: { Label("Stop the crew", systemImage: "stop.fill").frame(maxWidth: .infinity) }
-                .buttonStyle(GlassButtonStyle())
-        } else {
-            Button { crew.start() } label: { Label(crew.phase == .finished ? "Run again" : "Start the crew", systemImage: "play.fill").frame(maxWidth: .infinity) }
-                .buttonStyle(GlassButtonStyle(prominent: true)).disabled(!crew.canStart || (crew.preview.map { !$0.plan.feasible } ?? false))
-            if crew.phase == .finished {
-                Button { crew.reset(keepSetup: true) } label: { Text("Clear results").frame(maxWidth: .infinity) }.buttonStyle(GlassButtonStyle())
-            }
-            if crew.filesReading { Label("Reading your files…", systemImage: "hourglass").font(.caption).foregroundStyle(.secondary) }
-            else if crew.bossRef == nil { Text("Pick a boss model first.").font(.caption).foregroundStyle(.secondary) }
-        }
-    }
-
-    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary).tracking(0.6)
-            content()
-        }
-    }
-}
-
-private struct LabeledMenu<M: View>: View {
-    let title: String, systemImage: String
-    @ViewBuilder let menu: () -> M
-    var body: some View {
-        HStack(spacing: 8) {
-            Label(title, systemImage: systemImage).font(.callout).frame(width: 92, alignment: .leading)
-            menu().frame(maxWidth: .infinity, alignment: .trailing)
-        }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-}
+// The Crew screen itself (history column, composer, modes) is in CrewScreen.swift. These are its building blocks.
 
 struct CrewModelMenu: View {
     @Environment(AppModel.self) private var model
@@ -177,7 +30,7 @@ struct CrewModelMenu: View {
     }
 }
 
-private struct FileRow: View {
+struct CrewFileRow: View {
     @Environment(AppModel.self) private var model
     let file: CrewModel.InputFile
     var body: some View {
@@ -191,7 +44,7 @@ private struct FileRow: View {
                     case .reading: Text("Reading…")
                     case .failed(let m): Text(m).foregroundStyle(.red)
                     case .ready:
-                        Text([file.pages.map { "\($0) pages" }, file.scanned ? "scanned: vision" : (file.kind == "image" ? "image: vision" : "\(file.text.count.formatted()) characters")].compactMap { $0 }.joined(separator: " · "))
+                        Text([file.pages.map { "\($0) pages" }, file.scanned ? "scanned" : (file.kind == "image" ? "image" : "\(file.text.count.formatted()) characters")].compactMap { $0 }.joined(separator: " · "))
                     }
                 }.font(.caption2).foregroundStyle(.secondary).lineLimit(2)
             }
@@ -282,7 +135,7 @@ struct CrewWorkerPicker: View {
 }
 
 /// The split the crew will use (or is using): which files are long, how many parts, and which model reads each part.
-private struct CrewLayoutCard: View {
+struct CrewLayoutCard: View {
     let layout: CrewPreview.Layout?
     var body: some View {
         if let l = layout, !(l.split.isEmpty && l.unused.isEmpty) {
@@ -311,7 +164,7 @@ private struct CrewLayoutCard: View {
 
 // MARK: - Memory
 
-private struct CrewPlanCard: View {
+struct CrewPlanCard: View {
     let plan: CrewPlanInfo?
     let error: String?
     var body: some View {
@@ -417,14 +270,15 @@ struct MemoryMeter: View {
 
 // MARK: - Stage (panels)
 
-private struct CrewStage: View {
+struct CrewStage: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let crew = model.crew
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if crew.agents.isEmpty { intro } else {
+                if crew.agents.isEmpty { CrewEmptyState() } else {
+                    CrewJobBubble(task: crew.task, files: crew.files.map(\.name))
                     header
                     if let e = crew.error { ErrorStrip(text: e) }
                     ApprovalBanner()                                            // a worker wants to run a command and needs your OK
@@ -454,21 +308,60 @@ private struct CrewStage: View {
         }
     }
 
-    private var intro: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("How the crew works").font(.title3.weight(.semibold))
+}
+
+/// "How the crew works": shown in the empty state and behind the "?" button.
+struct CrewHowItWorks: View {
+    var compact = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 10 : 14) {
+            Text("How the crew works").font(compact ? .headline : .title3.weight(.semibold))
             step("1", "You give the boss a job", "For example, attach 2 or 3 PDFs and say what you want to know.")
-            step("2", "The boss splits it up", "Each file goes to its own worker. Workers read with vision when a PDF is a scan, and write a very detailed report.")
+            step("2", "The boss splits it up", "Each file goes to its own worker. A scan or picture is read as images by a model that can see them, otherwise as text recognised on this Mac. Each worker writes a very detailed report.")
             step("3", "Workers ask, share and browse", "A worker can ask the boss a question, share a fact with the team, read a colleague's report, and open web pages in its own browser panel.")
             step("4", "If something breaks, it comes back to you", "The boss tries to fix a stuck worker first. If that fails, you decide: retry with new instructions, or skip it.")
             step("5", "Your RAM decides who is awake", "With plenty of memory everyone runs together. With less, workers take turns. With very little, only one model is awake at a time: the boss sleeps while workers work, and wakes up only to answer a question.")
         }
-        .padding(8).frame(maxWidth: 560, alignment: .leading)
     }
     private func step(_ n: String, _ t: String, _ d: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text(n).font(.callout.weight(.semibold)).frame(width: 26, height: 26).background(Theme.accent.opacity(0.2), in: Circle())
             VStack(alignment: .leading, spacing: 2) { Text(t).font(.callout.weight(.medium)); Text(d).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+}
+
+/// Before the first run: what to do, with the explainer underneath.
+struct CrewEmptyState: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Give the boss a job", systemImage: "person.3.sequence").font(.title2.weight(.semibold))
+                Text("Write the job above, add files if it should read any, pick the models, and press Start. The crew's work shows up here as it happens, like a chat.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            CrewHowItWorks().padding(16).liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .frame(maxWidth: 620, alignment: .leading)
+        .padding(.top, 6)
+    }
+}
+
+/// Your job, shown like your message at the top of a chat.
+struct CrewJobBubble: View {
+    let task: String
+    let files: [String]
+    var body: some View {
+        HStack {
+            Spacer(minLength: 60)
+            VStack(alignment: .trailing, spacing: 6) {
+                if !files.isEmpty {
+                    Text(files.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
+                }
+                Text(task.isEmpty ? "(no job text)" : task).textSelection(.enabled)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(Theme.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
         }
     }
 }

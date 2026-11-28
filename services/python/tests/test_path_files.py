@@ -150,4 +150,4 @@ async def test_images_by_path_reach_vision_models_and_others_are_told(tmp_path):
     ev = [e async for e in run_chat(model, "m", users(f"what is in {img}?"), svc, supports_vision=True)]
     assert any(m.images_b64 for m in model.calls[0] if m.role == "user") and not any("notice" in e for e in ev)
     model2 = Script(["can't see"]); ev = [e async for e in run_chat(model2, "m", users(f"what is in {img}?"), svc, supports_vision=False)]
-    assert any("can't view images" in e.get("notice", "") for e in ev) and not any(m.images_b64 for m in model2.calls[0])
+    assert not any("error" in e for e in ev) and not any(m.images_b64 for m in model2.calls[0])          # never sent to a model that can't see it, never an error

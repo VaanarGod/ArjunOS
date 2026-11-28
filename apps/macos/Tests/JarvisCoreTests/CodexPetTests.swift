@@ -60,7 +60,7 @@ final class CodexPetTests: XCTestCase {
         let f = try makeFolder(["pet.json": #"{"id":"p","spritesheetPath":"link.webp"}"#])
         let outside = FileManager.default.temporaryDirectory.appendingPathComponent("outside-" + UUID().uuidString + ".webp")
         try Data("x".utf8).write(to: outside)
-        try FileManager.default.createSymbolicLink(at: f.appendingPathComponent("link.webp"), withDestinationOf: outside)
+        try FileManager.default.createSymbolicLink(at: f.appendingPathComponent("link.webp"), withDestinationURL: outside)
         XCTAssertNil(PetLibrary.load(folder: f, source: .app))
     }
 

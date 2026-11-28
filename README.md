@@ -15,7 +15,7 @@ Native SwiftUI app · tested Python bridge · your models, your Mac, your data.
 
 </div>
 
-> **Status: early.** The chat core, safety layer, memory, MCP, web search, file reading and the interface are real and have been run on a Mac. Voice, scheduling, plugins, a setup wizard and cloud providers are **not built**. Read [`docs/implementation-status.md`](docs/implementation-status.md) before trusting any claim.
+> **Status: early.** The chat core, safety layer, memory, MCP, web search, file reading, voice, routines, the agent studio and the interface are real and have been run on a Mac. Several newer parts are tested only against stand-ins (see the status doc), the app is signed ad hoc (not notarized), and there is no setup wizard yet. Read [`docs/implementation-status.md`](docs/implementation-status.md) before trusting any claim.
 
 ---
 
@@ -30,12 +30,26 @@ Native SwiftUI app · tested Python bridge · your models, your Mac, your data.
 | 🧠 **Memory** | Say "remember …". Notes live in local SQLite (FTS5), are all listed when you open the screen, can be undone, and never store secrets. |
 | 🪪 **Profile** | Tell it what to call you (asked once at first launch), set how you like answers, and write your own standing instructions. Kept tiny on purpose, see [Profile](#profile). |
 | 🔌 **MCP tools** | One JSON file per server. See [`docs/mcp.md`](docs/mcp.md). |
-| 📎 **Any file** | Attach a file, or just write its path in a message ("summarise ~/Documents/budget.xlsx"). Text, code, PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, SQLite, archives, images (vision models) and anything else. See [Files](#reading-any-file). |
+| 📎 **Any file** | Attach a file, or just write its path in a message ("summarise ~/Documents/budget.xlsx"). Text, code, PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, SQLite, archives, images (sent to models that can see them; other models get the text read on your Mac) and anything else. See [Files](#reading-any-file). |
 | 📚 **Obsidian** | Connect a vault so the model can search it and add notes to its own folder. It never edits your notes. |
 | 🐾 **Floating assistant** | A pet and mini chat above your other windows, opened with a global shortcut. Supports Codex-format pets. |
 | 🖥️ **Sandboxed terminal** | A short allow-list of commands, each run only after you approve it. |
 | 📝 **Create files** | "Create a markdown file about cats" writes into the workspace folder and never overwrites. |
 | 🧮 **Rich answers** | Markdown, tables, code with Copy, and math (KaTeX), all rendered offline. |
+
+## Agent studio
+
+Features borrowed from [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT) and Dodaios (Apache-2.0), see [`NOTICE`](NOTICE) and [`docs/implementation-status.md`](docs/implementation-status.md):
+
+| | |
+|---|---|
+| 🧑‍💻 **Coding** | Panes running Claude Code, Codex, OpenCode, Aider or the built-in agent, each in its own git worktree, on a local model if you like. Review the diff, edit, commit, Apply or open a PR (each needs your approval). |
+| 🧑‍🔬 **Agents** | Specialist agents with their own chat, prompt, routines and saved outputs; an Outputs gallery; “Built for you” suggestions; a marketplace (catalog, Git URL or folder, always previewed); search across all past chats with export for fine-tuning; import from Claude Code, Codex, Cursor, OpenClaw and Hermes. |
+| 📝 **System prompt** | A strong default you can edit or reset (Settings → System prompt), project context files (AGENTS.md, CLAUDE.md, .hermes.md, .cursorrules) and a learned, editable profile. |
+| 🎙️ **Wake phrase** | Your own phrase and hands-free conversation, on-device only (Settings → Wake phrase). |
+| 💬 **WhatsApp** | Chat from WhatsApp with the same memory; off by default, QR pairing, only your own chat/numbers (unofficial bridge). Routines can deliver there. |
+| 🔑 **Subscriptions** | Use the Claude Code / Codex apps you are already signed in to as models. |
+| 🐳 **Terminal backends** | Run approved commands in Docker or over SSH, and let the model run one approved multi-tool script. |
 
 ## Quick start
 
@@ -91,7 +105,7 @@ Settings has a list on the left and **one page per feature** on the right. Every
 Crew is the multi-model workspace. You give the **boss** a job; it hands each piece to a **worker**.
 
 1. Attach files (drag them in) and say what you want.
-2. The boss splits the work, one file per worker. Scanned PDFs are read with a vision model.
+2. The boss splits the work, one file per worker. Scanned pages go as pictures to a worker whose model can see them, and as text recognised on your Mac to any other worker.
 3. Workers can ask the boss questions, share facts with the team, read each other's reports and browse the web in their own panel.
 4. If a worker gets stuck the boss tries to fix it; if that fails, you choose to retry with new instructions or skip it.
 5. **Free RAM decides who is awake.** Plenty of memory: everyone runs together. Less: workers take turns. Very little: one model at a time.
@@ -121,7 +135,7 @@ Write a path in your message and the file is read for you: `~/Documents/Q3 deck.
 | SQLite, property lists | Schema, row counts and sample rows; the contents as JSON. |
 | Zip and tar archives | A listing plus the text files inside (never unpacked to disk). |
 | Old .doc / .xls / .ppt | Best-effort text pulled out of the binary, clearly labelled as approximate. |
-| Images | Sent to a vision model (PNG, JPEG, GIF, WebP). |
+| Images, scans | Sent as pictures to a model that can see them (PNG, JPEG, GIF, WebP, scanned PDF pages); for other models the text in them is recognised on your Mac (Apple Vision) and a small “Read as text” note is shown. |
 | Anything else | What it is, its size, and a sample of any readable text inside, never presented as its real content. |
 
 Safety: only paths **you type** are read (never ones found in a web page, file or tool result), the content is fenced as untrusted data, you are told exactly what was read, and at most six files are read per message. **Credential stores are never read**: SSH and cloud keys, keychains, browser logins and any file containing a private key, because if a document tricked the assistant, those are the secrets that could leak. Turn the whole feature off in Settings → Files.
@@ -223,9 +237,13 @@ cd apps/macos/Web && npm test                # markdown / math renderer
 | [`docs/integration-matrix.md`](docs/integration-matrix.md) | Supported engines and tools |
 | [`docs/architecture-decisions/`](docs/architecture-decisions) | ADRs |
 
+## iPhone app
+
+`apps/ios` is a native iPhone companion (chats, model picker, voice messages) that talks to the Remote access server on your Mac over your Wi-Fi or Tailscale, never through a cloud service. Install it from Xcode with a free Apple ID: see [`apps/ios/README.md`](apps/ios/README.md).
+
 ## Roadmap
 
-Not built yet: voice (speech-to-text and text-to-speech), scheduled jobs, plugins and skills, a first-run setup wizard, knowledge-base indexing of whole folders, and cloud providers (deliberately blocked today).
+Not built yet: notarized releases, the iPhone app in the App Store, a first-run setup wizard, and measured real-model quality for the newer agent features.
 
 ## License
 

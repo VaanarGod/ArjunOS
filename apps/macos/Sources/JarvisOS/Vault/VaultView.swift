@@ -109,7 +109,7 @@ private struct Browser: View {
                     Button { Task { await vault.syncMemories() } } label: { Label("Sync memories", systemImage: "brain") }.buttonStyle(GlassButtonStyle()).disabled(vault.busy).help("Match memories with the notes in \(s?.memoriesFolder ?? "ArjunOS/Memories")")
                 }
                 Button { vault.chooseFolder() } label: { Text("Change vault") }.buttonStyle(GlassButtonStyle())
-                Button { model.settingsSection = .obsidian; model.selection = .settings } label: { Image(systemName: "gearshape") }.buttonStyle(GlassButtonStyle()).help("Obsidian settings")
+                Button { model.openSettings(.obsidian) } label: { Image(systemName: "gearshape") }.buttonStyle(GlassButtonStyle()).help("Obsidian settings")
             }
             if let m = vault.message { Label(m, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green) }
             if let e = vault.error { ErrorStrip(text: e) }

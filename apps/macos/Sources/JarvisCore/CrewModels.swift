@@ -242,7 +242,7 @@ public enum CrewPreference: String, CaseIterable, Identifiable, Sendable {
 /// Memory sizes in plain words, e.g. "9.6 GB".
 public func crewBytes(_ n: Int) -> String {
     let gb = Double(n) / 1_073_741_824
-    return gb >= 10 ? String(format: "%.0f GB", gb) : (gb >= 0.1 ? String(format: "%.1f GB", gb) : String(format: "%.0f MB", Double(n) / 1_048_576))
+    return gb >= 10 ? String(format: "%.0f GB", gb) : (gb >= 1 ? String(format: "%.1f GB", gb) : String(format: "%.0f MB", Double(n) / 1_048_576))
 }
 
 /// "endpoint|model" -> "model" (shortened for display).
