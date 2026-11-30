@@ -7,7 +7,7 @@ import asyncio
 from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from ...inference.base import ChatMessage, collect
+from ...inference.base import ChatMessage, collect, task_opts
 from ..cloud.presets import is_cloud_key
 from .mailbox import MailError
 
@@ -74,9 +74,9 @@ def router(ws) -> APIRouter:
             raise HTTPException(409, "Email is personal. Turn on sharing personal context with hosted models in Settings, or pick a local model.")
         prov = ws.svc.provider_for(key)
 
-        async def call(messages, *, temperature=0.3, max_tokens=1024, timeout=60):
+        async def call(messages, *, temperature=0.3, max_tokens=1024, timeout=150):
             msgs = [ChatMessage(m["role"], str(m.get("content") or "")) for m in messages]
-            text, last = await asyncio.wait_for(collect(prov.chat_stream(model, msgs, temperature=temperature, max_tokens=max_tokens)), timeout)
+            text, last = await asyncio.wait_for(collect(prov.chat_stream(model, msgs, **task_opts(max_tokens, temperature=temperature))), timeout)
             if getattr(last, "error", None) and not text: raise RuntimeError(str(last.error))
             return text
         return call
@@ -84,7 +84,7 @@ def router(ws) -> APIRouter:
     async def model_call(coro):
         try: return await coro
         except HTTPException: raise
-        except (asyncio.TimeoutError, RuntimeError) as e: raise HTTPException(502, f"The model didn't answer: {e or 'timed out'}")
+        except (asyncio.TimeoutError, RuntimeError) as e: raise HTTPException(502, f"The model didn't answer: {e}" if str(e) else "The model didn't answer in time. It may still be loading: try again in a moment, or pick a smaller model.")
 
     @r.get("/v1/mail/account")
     async def account(): return box.public_config()
@@ -105,8 +105,8 @@ def router(ws) -> APIRouter:
     async def test(): return await run(box.test)
 
     @r.get("/v1/mail/messages")
-    async def messages(limit: int = 40, folder: str = "INBOX"):
-        items = await run(box.list, max(1, min(limit, 100)), folder[:200])
+    async def messages(limit: int = 40, folder: str = "INBOX", fresh: bool = True):
+        items = await run(box.list, max(1, min(limit, 100)), folder[:200], fresh=fresh)
         tri = ai.cached(items)
         for it in items: it.pop("headers", None); it["triage"] = tri.get(it["uid"])
         return {"messages": items}
@@ -121,7 +121,7 @@ def router(ws) -> APIRouter:
     @r.post("/v1/mail/triage")
     async def triage(t: TriageIn):
         llm = llm_for(t.model) if t.model else None
-        items = await run(box.list, t.limit)
+        items = await run(box.list, t.limit, fresh=False)
         return await model_call(ai.triage(items, llm, rules=t.rules, limit=t.limit))
 
     @r.post("/v1/mail/messages/{uid}/summary")

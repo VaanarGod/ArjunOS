@@ -28,6 +28,8 @@ Model output; tool descriptions/annotations; tool results; MCP servers; plugins;
 | Hostile or oversized uploads | 25 MB cap, binary sniffing, zip-bomb limits, no DTDs in Office XML, encrypted PDFs refused, work done in a thread with a 45 s timeout, global 100 MB request ceiling, bytes uploaded (never paths) | `files/extract.py`, `api/server.py` | `test_extract.py` (mutation-checked), `test_api.py` |
 | Instructions hidden inside an attached file | file text is fenced as untrusted data, flagged by heuristics, never parsed for tool tags; never written to memory | `chat/attachments.py`, `chat/orchestrator.py` | `test_attachments.py` |
 | Images sent to a model that can't use them | vision capability checked; images dropped with a visible notice; undetermined capability is disclosed | `chat/orchestrator.py` | `test_attachments.py`, `test_api.py` |
+| YouTube transcript fetch leaks data | off until a one-time consent (`youtube_consented`), no chat text is sent (only the video is requested), captions fetched from youtube.com only, no cookies, offline refuses, audited as `youtube:transcript`; transcript fenced as untrusted | `chat/youtube.py` | `test_youtube.py` |
+| Model misuses Calendar / Apple Notes | off unless switched on (`apple_apps_enabled`); additive actions only (add event, create/append/read note; no edit or delete); values passed to `osascript` as arguments, never spliced into script text; read results fenced; hosted models get it only when personal context is shared | `tools/apple.py`, policy ids `apple:calendar`, `apple:notes` | `test_apple_tools.py` |
 
 ## Known gaps (not yet mitigated)
 - No OS-level sandbox for plugin/skill code; Docker sandbox not implemented.

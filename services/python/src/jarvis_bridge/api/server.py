@@ -18,6 +18,7 @@ from ..mcp.secrets import default_store as mcp_secrets_store
 from ..mcp.client import MCPError
 from ..chat.orchestrator import ChatServices, run_chat
 from ..chat.budget import effective_window, plan as plan_context
+from ..chat.youtube import TranscriptError, fetch_transcript
 from ..computer.agent import ComputerRunner, stream_options
 from ..computer.broker import ComputerBroker
 from ..computer.cua import CuaConnection
@@ -30,6 +31,7 @@ from ..tools.websearch import DuckDuckGoSearch, SearchError
 from ..tools.sandbox import ShellSandbox
 from ..tools.shell import ShellRunner
 from ..tools.files import FileCreator
+from ..tools.apple import AppleApps
 from ..memory.store import MemoryStore
 from ..memory.semantic import SemanticSearch
 from ..downloads.manager import DownloadManager, DownloadError
@@ -125,12 +127,18 @@ class AgentReq(BaseModel):
 class AssignReq(BaseModel):
     policy: str = "fixed"; models: list[str] = []; profile: str = "balanced"; escalate_to: list[str] = []
 
+class YouTubeReq(BaseModel):
+    url: str = Field(max_length=2048)
+    lang: str | None = Field(default=None, max_length=20, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
+    consent: bool = False                  # the user pressed "Get transcript": remember the one-time permission
+
 class RunReq(BaseModel):
     prompt: str = Field(max_length=100_000)
 
 class SettingsReq(BaseModel):
     web_search_mode: str | None = None
     web_search_consented: bool | None = None
+    youtube_consented: bool | None = None
     web_search_max_results: int | None = Field(default=None, ge=1, le=10)
     memory_auto_inject: bool | None = None
     attachment_context_chars: int | None = Field(default=None, ge=2000, le=100_000)
@@ -191,7 +199,11 @@ class SettingsReq(BaseModel):
     semantic_search: str | None = Field(default=None, pattern="^(off|auto)$")
     ocr_mode: str | None = Field(default=None, pattern="^(off|auto)$")
     voice_stt: str | None = Field(default=None, pattern="^(auto|whisper|parakeet|apple)$")
-    voice_tts: str | None = Field(default=None, pattern="^(auto|piper|apple)$")
+    voice_tts: str | None = Field(default=None, pattern="^(auto|kokoro|piper|apple)$")
+    assistant_name: str | None = Field(default=None, max_length=60)
+    voice_kokoro_voice: str | None = Field(default=None, pattern="^[a-z]{2}_[a-z]{2,20}$")
+    voice_kokoro_list: list[str] | None = Field(default=None, max_length=60)
+    voice_whisper_model: str | None = Field(default=None, pattern="^(base\\.en|small\\.en|medium\\.en|large-v3-turbo|large-v3)$")
     voice_speak_replies: bool | None = None
     context_max_tokens: int | None = Field(default=None, ge=2048, le=262_144)
     ocr_model: str | None = Field(default=None, max_length=300)
@@ -284,6 +296,7 @@ class RoutineReq(BaseModel):
 
 class SpeakReq(BaseModel):
     text: str = Field(min_length=1, max_length=20_000)
+    voice: str | None = Field(default=None, pattern="^[a-z]{2}_[a-z]{2,20}$")     # a Kokoro voice to try (Settings → Voice preview)
 
 
 class DownloadStartReq(BaseModel):
@@ -329,7 +342,8 @@ class Services:
         self.cua = CuaConnection(lambda: self.settings.value.computer_cua_command)       # the optional Cua Driver: only started when the desktop backend is "cua"
         self.computer_router = RoutingBroker(self.computer_broker, self.cua, self.settings)
         self.computer = ComputerRunner(self.settings, self.policy, self.audit, self.computer_router, offline=offline)
-        self.chat = ChatServices(self.memory, self.settings, self.search, self.mcp, self.shell, self.files, obsidian=self.obsidian, profile=self.profile, computer=self.computer, knowledge=self.knowledge)
+        self.chat = ChatServices(self.memory, self.settings, self.search, self.mcp, self.shell, self.files, obsidian=self.obsidian, profile=self.profile, computer=self.computer, knowledge=self.knowledge,
+                                 apple=AppleApps(self.policy))
         self.studio = Studio(self, state_dir, offline=offline)                  # Hermes / Dodaios features: system prompt, agents, WhatsApp, ...
         self.routines.agent_runner, self.routines.deliver = self.studio.run_agent_routine, self.studio.deliver
         self.crews: dict = {}                       # crew id -> CrewSession (one running at a time: crews share the machine's memory; the last finished one is kept for follow-up chats)
@@ -770,6 +784,15 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
     async def voice_status():
         return await asyncio.to_thread(svc.voice.status)
 
+    @app.get(v + "/voice/whisper-installs")
+    async def voice_whisper_installs():
+        """Every Whisper program, model, Python package and app on this Mac (read-only scan; nothing is run)."""
+        from ..voice.whisper_scan import scan
+        def go():
+            f = svc.voice.find()
+            return scan(svc.voice.dir, in_use={"program": f.whisper_cpp, "model": f.ggml_model})
+        return await asyncio.to_thread(go)
+
     @app.post(v + "/voice/transcribe")
     async def voice_transcribe(request: Request):
         """Raw WAV bytes in; X-Engine may name whisper | parakeet (default: the chosen one). The audio is deleted right after."""
@@ -784,7 +807,7 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
     @app.post(v + "/voice/speak")
     async def voice_speak(r: SpeakReq):
         from fastapi.responses import Response
-        try: wav = await asyncio.to_thread(svc.voice.speak, r.text)
+        try: wav = await asyncio.to_thread(svc.voice.speak, r.text, r.voice)
         except VoiceError as e: raise HTTPException(e.status, str(e))
         return Response(content=wav, media_type="audio/wav")
 
@@ -913,6 +936,16 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
     async def semantic_reindex():
         if svc.semantic.embedder is None: raise HTTPException(409, "Semantic search is off or has no embedding model.")
         return await asyncio.to_thread(svc.semantic.reindex)
+
+    @app.post(v + "/youtube/transcript")
+    async def youtube_transcript(r: YouTubeReq):
+        """A YouTube video's captions as chat context. Contacts youtube.com only after the user's one-time OK."""
+        if r.consent and not svc.settings.value.youtube_consented: svc.settings.update(youtube_consented=True)
+        if not svc.settings.value.youtube_consented: raise HTTPException(409, "Getting a transcript contacts YouTube; it needs your one-time permission first.")
+        try: t = await fetch_transcript(r.url, lang=r.lang, offline=svc.offline)
+        except TranscriptError as e: raise HTTPException(422, str(e))
+        svc.audit.record(actor="user", decision="allowed", tool_id="youtube:transcript", target=t.video_id, outcome="ok", detail={"segments": len(t.segments)})
+        return t.as_dict()
 
     @app.post(v + "/tools/web_search/test")
     async def web_search_test(r: SearchTestReq):

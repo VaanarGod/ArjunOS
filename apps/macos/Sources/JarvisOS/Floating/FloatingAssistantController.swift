@@ -124,6 +124,12 @@ final class FloatingAssistantController {
         mutate { $0.petAnchor = PetAnchor(screenID: $0.petAnchor.screenID, fx: f.fx, fy: f.fy) }
         syncPet(animated: true); if chatOpen && attached { placeChat() }
     }
+    /// Moves the pet to a spot given as fractions of the screen's usable area (0...1, y up). Used by the position picker.
+    func movePet(fx: Double, fy: Double) {
+        let clamp = { (v: Double) in min(max(v, 0.04), 0.96) }
+        mutate { $0.petAnchor = PetAnchor(screenID: $0.petAnchor.screenID, fx: clamp(fx), fy: clamp(fy)) }
+        syncPet(animated: true); if chatOpen && attached { placeChat() }
+    }
     func resetPetPosition() {
         mutate { $0.petAnchor = .default }
         syncPet(animated: true); if chatOpen && attached { placeChat() }
@@ -193,7 +199,7 @@ final class FloatingAssistantController {
         p.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)          // above the chat, so it never gets covered
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         p.hidesOnDeactivate = false; p.isReleasedWhenClosed = false; p.isMovable = false; p.animationBehavior = .none
-        p.title = "ArjunOS pet"
+        p.title = "\(AppName.current) pet"
         if let model {
             let host = NSHostingView(rootView: PetView(controller: self).environment(model))
             host.sizingOptions = []

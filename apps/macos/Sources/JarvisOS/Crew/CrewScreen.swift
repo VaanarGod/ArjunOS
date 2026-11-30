@@ -5,25 +5,16 @@ import JarvisCore
 /// Crew: one boss agent splits a job, small worker agents do the pieces, and the boss assembles the answer.
 /// Layout: left, the Crew chats history (kept apart from the main Chats) and the mode; middle, the job composer
 /// pinned at the top (Start is always visible) with the live run below it, like a chat.
-/// Modes: Crew (boss + workers), Group chat (several models talking; was a Workspace tab) and Coding (was its own screen).
+/// Only crew runs live here now; the Group chat and Coding tabs were removed (their code is kept, unused).
 struct CrewView: View {
     @Environment(AppModel.self) private var model
     @State private var dropTargeted = false
 
     var body: some View {
         let crew = model.crew
-        HStack(spacing: 0) {
-            CrewHistoryColumn().frame(width: 232)
-            Rectangle().fill(Theme.hairline).frame(width: 1)
-            Group {
-                switch crew.mode {
-                case .crew: CrewMain()
-                case .group: GroupChatTab().padding(.top, 14)
-                case .coding: CodingScreen()
-                }
-            }
+        // Chat-thread design (option D, 2026-11-29): see CrewThread.swift. Group chat and Coding tabs were removed.
+        CrewThreadScreen()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
         .overlay { if dropTargeted { DropOverlay() } }
         .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted) { providers in
             guard crew.mode == .crew, !crew.isRunning else { return false }
@@ -51,33 +42,26 @@ struct CrewView: View {
 
 // MARK: - Left column: mode + Crew chats
 
-private struct CrewHistoryColumn: View {
+struct CrewHistoryColumn: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        @Bindable var crew = model.crew
+        let crew = model.crew
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Crew").font(.title2.weight(.semibold))
                 Spacer()
-                if crew.mode != .coding {
-                    Button { crew.startNew() } label: { Image(systemName: "square.and.pencil") }
-                        .buttonStyle(GlassButtonStyle()).help(crew.mode == .group ? "New group chat" : "New crew run")
-                        .disabled(crew.mode == .group && crew.group.running)
-                }
+                Button { crew.startNew() } label: { Image(systemName: "square.and.pencil") }
+                    .buttonStyle(GlassButtonStyle()).help("New crew run")
             }
-            Picker("", selection: $crew.mode) {
-                ForEach(CrewScreenMode.allCases) { m in Text(m.short).tag(m) }
-            }
-            .pickerStyle(.segmented).labelsHidden()
-            Text(subtitle(crew.mode)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(subtitle(.crew)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
             Text("CREW CHATS").font(.caption2.weight(.semibold)).tracking(0.6).foregroundStyle(.secondary).padding(.top, 6)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(crew.history) { h in CrewHistoryRow(item: h) }
-                    if crew.history.isEmpty {
-                        Text("Crew runs and group chats are kept here, apart from your other chats.")
+                    ForEach(crew.history.filter { $0.kind == .crew }) { h in CrewHistoryRow(item: h) }
+                    if !crew.history.contains(where: { $0.kind == .crew }) {
+                        Text("Crew runs are kept here, apart from your other chats.")
                             .font(.caption).foregroundStyle(.tertiary).padding(.vertical, 6)
                     }
                 }
@@ -90,7 +74,7 @@ private struct CrewHistoryColumn: View {
     private func subtitle(_ m: CrewScreenMode) -> String {
         switch m {
         case .crew: "A boss splits the job; small workers read and report."
-        case .group: "Several models (each with a persona if you like) talk it through."
+        case .group: "Several models talk it through."
         case .coding: "Coding agents, each in its own git worktree. Review, then apply."
         }
     }
@@ -235,7 +219,7 @@ private struct CrewComposer: View {
 }
 
 /// The options that used to fill the left column: memory preference, review, the split preview and the live memory meter.
-private struct CrewSettingsPanel: View {
+struct CrewSettingsPanel: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         @Bindable var crew = model.crew
@@ -271,7 +255,7 @@ private struct CrewSettingsPanel: View {
 }
 
 /// One attached file as a small chip: state, per-file worker model, remove.
-private struct CrewFileChip: View {
+struct CrewFileChip: View {
     @Environment(AppModel.self) private var model
     let file: CrewModel.InputFile
     var body: some View {

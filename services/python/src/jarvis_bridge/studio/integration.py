@@ -30,7 +30,7 @@ class Studio:
         self.specialists = SpecialistStore(self.root / "agents")
         self.user_model = UserModel(self.root, audit=audit)
         self.prompts = PromptStore(self.root)
-        self.composer = PromptComposer(self.prompts, self.user_model, self.specialists)
+        self.composer = PromptComposer(self.prompts, self.user_model, self.specialists, name=lambda: svc.settings.value.assistant_name)
         self._conv = Path(conversations_dir) if conversations_dir else Path(state_dir).parent / "conversations"
         self._home = home
         self._previews: dict = {}

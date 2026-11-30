@@ -64,12 +64,7 @@ struct FloatingSettingsPage: View {
                     SettingRow("Opacity when idle") {
                         Slider(value: Binding(get: { c.settings.petIdleOpacity }, set: { c.setIdleOpacity($0) }), in: FloatingSettings.idleOpacityRange).frame(width: 220)
                     }
-                    SettingRow("Position", subtitle: "You can also drag the pet anywhere. Right-click it for more options.") {
-                        HStack(spacing: 6) {
-                            ForEach(PetCorner.allCases) { corner in Button(corner.title) { c.movePet(to: corner) }.buttonStyle(GlassButtonStyle()).controlSize(.small) }
-                            Button("Reset") { c.resetPetPosition() }.buttonStyle(GlassButtonStyle()).controlSize(.small)
-                        }
-                    }
+                    SettingBlock { PetPositionPicker(controller: c) }
                     SettingToggleRow(title: "Snap to the screen edge when I let go",
                                      isOn: Binding(get: { c.settings.snapToEdges }, set: { c.setSnap($0) }))
                 }
@@ -177,20 +172,25 @@ private struct PetCard: View {
     let pet: CodexPetInfo
     var body: some View {
         let selected = controller.settings.petID == pet.id
-        let sprite = controller.pets.sprite(for: pet.id)
+        let library = controller.pets
         Button { controller.setPetID(pet.id) } label: {
             VStack(spacing: 6) {
                 ZStack {
-                    if let sprite {
-                        if selected { PetSpriteView(sprite: sprite, state: .idle) }
-                        else if let thumb = sprite.thumbnail { Image(decorative: thumb, scale: 1).resizable().interpolation(.medium).scaledToFit() }
-                    } else {
+                    // Only the chosen pet is fully decoded (it is already loaded for the floating pet); the others show one
+                    // frame decoded in the background, so opening this page never waits on a folder full of spritesheets.
+                    if selected, let sprite = library.sprite(for: pet.id) {
+                        PetSpriteView(sprite: sprite, state: .idle)
+                    } else if let thumb = library.thumbnail(for: pet) {
+                        Image(decorative: thumb, scale: 1).resizable().interpolation(.high).scaledToFit()
+                    } else if library.thumbnailUnreadable(pet) {
                         Image(systemName: "questionmark.square.dashed").font(.title).foregroundStyle(.secondary)
+                    } else {
+                        ProgressView().controlSize(.small)
                     }
                 }
                 .frame(height: 72)
                 Text(pet.name).font(.caption.weight(.medium)).lineLimit(1)
-                Text(pet.source == .codex ? "Codex" : "ArjunOS").font(.caption2).foregroundStyle(.secondary)
+                Text(pet.source == .codex ? "Codex" : AppName.current).font(.caption2).foregroundStyle(.secondary)
             }
             .padding(8).frame(maxWidth: .infinity)
             .background(Color.white.opacity(selected ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))

@@ -52,6 +52,7 @@ struct DarkChatScreen: View {
                 .font(.system(size: 12)).foregroundStyle(DarkPalette.pillText)
                 .padding(.horizontal, 10).padding(.vertical, 2)
                 .overlay(Capsule().strokeBorder(DarkPalette.border))
+            DarkDocButton()
             DarkBrowserButton()
             Button { ui.inspectorOpen.toggle() } label: {
                 HStack(spacing: 5) {
@@ -158,6 +159,7 @@ struct DarkMessageRow: View {
     var isLast = false
     @State private var editing = false
     @State private var text = ""
+    @State private var hovering = false
 
     var body: some View {
         if message.role == "user" {
@@ -166,8 +168,18 @@ struct DarkMessageRow: View {
                 if editing { editor } else {
                     Text(message.content).textSelection(.enabled).foregroundStyle(DarkPalette.youText)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 14) {
+                        Button { text = message.content; editing = true } label: { Label("Edit", systemImage: "pencil").font(.caption) }
+                            .buttonStyle(.plain).foregroundStyle(DarkPalette.muted).disabled(model.isStreaming)
+                            .help("Edit this message and answer again from here")
+                        Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(message.content, forType: .string) } label: {
+                            Label("Copy", systemImage: "doc.on.doc").font(.caption)
+                        }.buttonStyle(.plain).foregroundStyle(DarkPalette.muted)
+                    }
+                    .opacity(hovering ? 1 : 0.55)
                 }
             }
+            .onHover { hovering = $0 }
             .padding(.leading, 12)
             .overlay(alignment: .leading) { Rectangle().fill(DarkPalette.accentSoft).frame(width: 2) }
             .contextMenu {
@@ -182,7 +194,7 @@ struct DarkMessageRow: View {
                 } else if !message.content.isEmpty {
                     RichText(key: message.id.uuidString, markdown: message.content)
                         .font(.system(size: 13.5)).foregroundStyle(DarkPalette.answer)
-                    if !streaming { MessageActions(text: message.content, onRegenerate: isLast && !model.isStreaming ? { model.regenerate() } : nil) }
+                    if !streaming { MessageActions(text: message.content, speed: message.speedLabel, onRegenerate: isLast && !model.isStreaming ? { model.regenerate() } : nil) }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

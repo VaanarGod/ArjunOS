@@ -34,26 +34,17 @@ def test_group_messages_label_other_speakers():
 
 
 
-async def test_persona_prompt_reaches_the_model_and_notes_update(tmp_path):
+async def test_personas_feature_is_gone(tmp_path):
     app = fake_ollama()
     with serve(app) as port:
         e = Env(tmp_path, port)
         async with e.client() as c:
             await c.post("/v1/providers/scan")
-            p = (await c.post("/v1/personas", json={"name": "Captain Nemo", "system_prompt": "You are a terse submarine captain."})).json()
-            await c.put("/v1/personas/active", json={"id": p["id"]})
-            await events(c, "/v1/chat", {"endpoint": e.ep, "model": "llama3.2:3b", "messages": [{"role": "user", "content": "I'm Sam, your first mate."}]})
-            await e.svc.workspace.learning.drain()
+            assert (await c.get("/v1/personas")).status_code in (404, 405)
+            assert (await c.post("/v1/personas", json={"name": "Captain Nemo", "system_prompt": "x"})).status_code in (404, 405)
+            await events(c, "/v1/chat", {"endpoint": e.ep, "model": "llama3.2:3b", "messages": [{"role": "user", "content": "hi"}]})
             first = app.state.s["chats"][0]["messages"][0]
-            assert first["role"] == "system" and first["content"].startswith("Your name is Captain Nemo. You are a terse submarine captain.")
-            notes_call = [ch for ch in app.state.s["chats"] if "continuity notes" in ch["messages"][0]["content"]]
-            assert notes_call, "persona continuity notes were not updated in the background"
-            got = next(x for x in (await c.get("/v1/personas")).json()["personas"] if x["id"] == p["id"])
-            assert got["persona_memory"] == "Hello from mock Ollama"
-            assert (await c.delete(f"/v1/personas/{p['id']}/memory")).status_code == 200
-            await c.put("/v1/personas/active", json={"id": None})
-            assert (await c.delete(f"/v1/personas/{p['id']}")).status_code == 200
-            assert (await c.delete("/v1/personas/brainstorm")).status_code == 404
+            assert "Your name is" not in first["content"]
 
 
 async def test_group_debate_round_robin_with_summary(tmp_path):

@@ -10,6 +10,13 @@
 		A1000000000000000000B001 /* PhoneModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F001 /* PhoneModel.swift */; };
 		A1000000000000000000B002 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F002 /* Views.swift */; };
 		A1000000000000000000B003 /* JarvisCore in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000P002 /* JarvisCore */; };
+		A1000000000000000000B005 /* PhoneTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F005 /* PhoneTheme.swift */; };
+		A1000000000000000000B006 /* NetworkWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F006 /* NetworkWatch.swift */; };
+		A1000000000000000000B007 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F007 /* DashboardView.swift */; };
+		A1000000000000000000B008 /* VoiceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F008 /* VoiceController.swift */; };
+		A1000000000000000000B009 /* VoiceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F009 /* VoiceViews.swift */; };
+		A1000000000000000000B00A /* TailscaleHelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F00A /* TailscaleHelpView.swift */; };
+		A1000000000000000000B00B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F00B /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -17,6 +24,13 @@
 		A1000000000000000000F002 /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
 		A1000000000000000000F003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1000000000000000000F004 /* ArjunOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ArjunOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1000000000000000000F005 /* PhoneTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneTheme.swift; sourceTree = "<group>"; };
+		A1000000000000000000F006 /* NetworkWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkWatch.swift; sourceTree = "<group>"; };
+		A1000000000000000000F007 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
+		A1000000000000000000F008 /* VoiceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceController.swift; sourceTree = "<group>"; };
+		A1000000000000000000F009 /* VoiceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceViews.swift; sourceTree = "<group>"; };
+		A1000000000000000000F00A /* TailscaleHelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TailscaleHelpView.swift; sourceTree = "<group>"; };
+		A1000000000000000000F00B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -29,6 +43,17 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A1000000000000000000H003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1000000000000000000B00B /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXGroup section */
 		A1000000000000000000G001 = {
@@ -45,6 +70,13 @@
 			children = (
 				A1000000000000000000F001 /* PhoneModel.swift */,
 				A1000000000000000000F002 /* Views.swift */,
+				A1000000000000000000F00B /* Assets.xcassets */,
+				A1000000000000000000F005 /* PhoneTheme.swift */,
+				A1000000000000000000F006 /* NetworkWatch.swift */,
+				A1000000000000000000F007 /* DashboardView.swift */,
+				A1000000000000000000F008 /* VoiceController.swift */,
+				A1000000000000000000F009 /* VoiceViews.swift */,
+				A1000000000000000000F00A /* TailscaleHelpView.swift */,
 			);
 			path = Sources/ArjunPhone;
 			sourceTree = "<group>";
@@ -66,6 +98,7 @@
 			buildPhases = (
 				A1000000000000000000H002 /* Sources */,
 				A1000000000000000000H001 /* Frameworks */,
+				A1000000000000000000H003 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -117,6 +150,12 @@
 			files = (
 				A1000000000000000000B001 /* PhoneModel.swift in Sources */,
 				A1000000000000000000B002 /* Views.swift in Sources */,
+				A1000000000000000000B005 /* PhoneTheme.swift in Sources */,
+				A1000000000000000000B006 /* NetworkWatch.swift in Sources */,
+				A1000000000000000000B007 /* DashboardView.swift in Sources */,
+				A1000000000000000000B008 /* VoiceController.swift in Sources */,
+				A1000000000000000000B009 /* VoiceViews.swift in Sources */,
+				A1000000000000000000B00A /* TailscaleHelpView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -155,21 +194,21 @@
 		A1000000000000000000D003 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 100;
+				CURRENT_PROJECT_VERSION = 200;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = ArjunOS;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown by ArjunOS on your Mac.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Talk to ArjunOS on your Mac over your Wi-Fi or Tailscale.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a voice message. It is turned into text on this iPhone.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn your voice message into text on this iPhone.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk to ArjunOS. Your voice is turned into text on this iPhone, or by your own Mac if you choose that.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn what you say into text on this iPhone.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "local.arjunos.phone";
 				PRODUCT_NAME = ArjunOS;
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -181,21 +220,21 @@
 		A1000000000000000000D004 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 100;
+				CURRENT_PROJECT_VERSION = 200;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = ArjunOS;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown by ArjunOS on your Mac.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Talk to ArjunOS on your Mac over your Wi-Fi or Tailscale.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record a voice message. It is turned into text on this iPhone.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn your voice message into text on this iPhone.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk to ArjunOS. Your voice is turned into text on this iPhone, or by your own Mac if you choose that.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn what you say into text on this iPhone.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "local.arjunos.phone";
 				PRODUCT_NAME = ArjunOS;
 				SWIFT_EMIT_LOC_STRINGS = NO;

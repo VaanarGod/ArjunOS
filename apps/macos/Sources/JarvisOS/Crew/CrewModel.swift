@@ -144,9 +144,8 @@ final class CrewModel {
     static let maxPanels = 4
 
     // Crew screen: mode and the separate "Crew chats" history (never mixed into the main Chats)
-    var mode: CrewScreenMode = CrewScreenMode(rawValue: UserDefaults.standard.string(forKey: "crewScreenMode") ?? "") ?? .crew {
-        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "crewScreenMode") }
-    }
+    // The Group and Coding tabs are gone from the Crew screen, so it always opens on crew runs.
+    var mode: CrewScreenMode = .crew
     var history: [CrewRunSummary] = []
     var viewing: CrewRunRecord?                      // a past crew run shown read-only (nil = the live / new run)
     private(set) var currentRunID: UUID?             // the history entry of the run in progress or just finished

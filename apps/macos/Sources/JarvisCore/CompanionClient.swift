@@ -101,12 +101,13 @@ public struct CompanionClient: Sendable {
     struct ModelList: Decodable { var models: [CompanionModel] }
     public func models() async throws -> [CompanionModel] { try await get("/api/companion/models", as: ModelList.self).models }
 
-    struct ChatBody: Encodable { struct M: Encodable { var role: String; var content: String }; var model: String; var messages: [M] }
+    struct ChatBody: Encodable { struct M: Encodable { var role: String; var content: String }; var model: String; var messages: [M]; var agent: String? }
     public enum ChatEvent: Sendable, Equatable { case delta(String), done, error(String) }
 
     /// Streams one answer. `messages` are the conversation so far (user / assistant), oldest first.
-    public func chat(model: String, messages: [ChatMessage]) -> AsyncThrowingStream<ChatEvent, Error> {
-        let body = ChatBody(model: model, messages: messages.filter { $0.role == "user" || $0.role == "assistant" }.suffix(40).map { .init(role: $0.role, content: $0.content) })
+    /// `agent` (optional) is one of the Mac's agents shared with the phone: its instructions are used, never its tools.
+    public func chat(model: String, messages: [ChatMessage], agent: String? = nil) -> AsyncThrowingStream<ChatEvent, Error> {
+        let body = ChatBody(model: model, messages: messages.filter { $0.role == "user" || $0.role == "assistant" }.suffix(40).map { .init(role: $0.role, content: $0.content) }, agent: agent)
         let session = self.session
         let req: URLRequest? = try? request("/api/companion/chat", method: "POST", body: try? JSONEncoder().encode(body), timeout: 600)
         return AsyncThrowingStream { continuation in

@@ -139,11 +139,6 @@ class Importer:
                     notes.append(f"MCP server {name!r} in {label} was not offered" + (f": {stripped[0]}" if stripped else " (not a server config).")); continue
                 det = f"From {label}" + (f". Left empty for you to re-enter: {', '.join(stripped)}" if stripped else "")
                 items.append({"id": f"mcp:{len(items)}", "kind": "mcp", "title": str(name), "detail": det, "data": clean, "selected": True, "secrets_stripped": stripped})
-        def persona_item(path: Path, label: str):
-            text = _read(path).strip()
-            if text:
-                items.append({"id": f"persona:{len(items)}", "kind": "persona", "title": f"{label} persona ({path.name})",
-                              "detail": "Saved as a persona you can switch on in Workspace → Personas", "data": text[:8000], "selected": False})
         if sid == "claude-code":
             mem_items(base / "CLAUDE.md", "~/.claude/CLAUDE.md")
             skill_items(base / "skills")
@@ -168,7 +163,6 @@ class Importer:
             try:
                 for f in sorted((ws / "memory").glob("*.md"))[:30]: mem_items(f, f"OpenClaw memory/{f.name}")
             except OSError: pass
-            persona_item(ws / "SOUL.md", "OpenClaw")
             skill_items(ws / "skills"); skill_items(base / "skills")
             oc = _json(base / "openclaw.json")
             if isinstance(oc, dict):
@@ -177,7 +171,6 @@ class Importer:
             notes.append("OpenClaw's API keys and bot tokens are never imported. Add keys again in ArjunOS if you need them.")
         elif sid == "hermes":
             mem_items(base / "memories" / "USER.md", "Hermes USER.md"); mem_items(base / "memories" / "MEMORY.md", "Hermes MEMORY.md")
-            persona_item(base / "SOUL.md", "Hermes")
             skill_items(base / "skills")
             notes.append("Hermes keeps MCP servers in config.yaml, which is not imported here; add them in MCP Servers.")
         if len([i for i in items if i["kind"] == "memory"]) >= MAX_MEMORY_ITEMS: notes.append(f"Only the first {MAX_MEMORY_ITEMS} notes are offered.")

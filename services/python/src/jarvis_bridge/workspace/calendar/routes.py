@@ -6,7 +6,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from ...inference.base import ChatMessage, collect
+from ...inference.base import ChatMessage, collect, task_opts
 from ..cloud.presets import is_cloud_key
 from .parse import parse_event
 
@@ -33,7 +33,7 @@ def router(ws) -> APIRouter:
 
         async def llm(messages, *, temperature=0.1, max_tokens=400, timeout=60):
             msgs = [ChatMessage(m["role"], m["content"]) for m in messages]
-            text, _ = await asyncio.wait_for(collect(prov.chat_stream(model, msgs, temperature=temperature, max_tokens=max_tokens)), timeout)
+            text, _ = await asyncio.wait_for(collect(prov.chat_stream(model, msgs, **task_opts(max_tokens, temperature=temperature))), timeout)
             return text
         try: return await parse_event(p.text, llm, now=now, local_zone=p.timezone)
         except asyncio.TimeoutError: raise HTTPException(502, "The model didn't answer in time.")

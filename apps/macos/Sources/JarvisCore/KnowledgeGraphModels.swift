@@ -84,11 +84,11 @@ private struct KGSearchResponse: Decodable { let results: [KGSearchHit] }
 
 extension BridgeClient {
     /// The body of a GET as it came, for callers that pass JSON on without looking inside it.
-    public func getRaw(_ path: String, timeout: TimeInterval = 30) async throws -> Data {
+    public func getRaw(_ path: String, timeout: TimeInterval = BridgeClient.defaultTimeout) async throws -> Data {
         let req = makeRequest(path, timeout: timeout)
         let data: Data, resp: URLResponse
         do { (data, resp) = try await session.data(for: req) }
-        catch { throw BridgeError.transport(error.localizedDescription) }
+        catch { throw BridgeClient.bridgeError(error) }
         guard let http = resp as? HTTPURLResponse else { throw BridgeError.transport("non-HTTP response") }
         guard (200..<300).contains(http.statusCode) else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])

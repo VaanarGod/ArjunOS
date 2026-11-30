@@ -71,11 +71,10 @@ final class GroupChatModel {
     }
 }
 
-/// Group chat: several models (each can play a persona) answer in turn or all at once. Lives in Crew → Group chat;
+/// Group chat: several models answer in turn or all at once. Lives in Crew → Group chat;
 /// the conversation is owned by `CrewModel.group`, so it survives switching screens and is saved to Crew chats.
 struct GroupChatTab: View {
     @Environment(AppModel.self) private var model
-    @State private var personas: [PersonaRecord] = []
     private var g: GroupChatModel { model.crew.group }
 
     var body: some View {
@@ -86,19 +85,12 @@ struct GroupChatTab: View {
                     ForEach($gm.seats) { $seat in
                         HStack(spacing: 10) {
                             ModelRefPicker(title: "Choose a model", selection: $seat.model)
-                            Picker("Persona", selection: $seat.persona) {
-                                Text("No persona").tag(String?.none)
-                                ForEach(personas) { p in Text(p.characterName.isEmpty ? p.name : p.characterName).tag(String?.some(p.id)) }
-                            }
-                            .frame(maxWidth: 220)
                             Spacer()
                             if g.seats.count > 2 { Button { g.seats.removeAll { $0.id == seat.id } } label: { Image(systemName: "xmark.circle") }.buttonStyle(.borderless) }
                         }
                     }
                     HStack(spacing: 14) {
                         if g.seats.count < 8 { Button { g.seats.append(.init()) } label: { Label("Add participant", systemImage: "plus") }.buttonStyle(.link) }
-                        Button { model.selection = .personas } label: { Label("Edit personas", systemImage: "theatermasks") }.buttonStyle(.link)
-                            .help("Personas live under Work → Personas")
                         Spacer()
                         Picker("", selection: $gm.mode) { Text("Take turns").tag("round-robin"); Text("All at once").tag("parallel") }
                             .pickerStyle(.segmented).labelsHidden().frame(width: 220)
@@ -111,7 +103,7 @@ struct GroupChatTab: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         if g.bubbles.isEmpty {
-                            Text("Add two or more models (each can play a persona), then ask a question. Set debate rounds above 1 to let them argue it out.")
+                            Text("Add two or more models, then ask a question. Set debate rounds above 1 to let them argue it out.")
                                 .foregroundStyle(.secondary).padding(.top, 8)
                         }
                         ForEach(g.bubbles) { b in bubble(b).id(b.id) }
@@ -133,7 +125,6 @@ struct GroupChatTab: View {
             }
         }
         .padding(.horizontal, 28).padding(.bottom, 20)
-        .task { personas = (try? await model.bridge?.personas().personas) ?? [] }
     }
 
     private func bubble(_ b: GroupChatModel.Bubble) -> some View {

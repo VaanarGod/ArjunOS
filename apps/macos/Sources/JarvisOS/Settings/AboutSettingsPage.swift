@@ -8,7 +8,7 @@ struct AboutSettingsPage: View {
 
     var body: some View {
         SettingsPageScaffold(.about) {
-            SettingsGroup("ArjunOS") {
+            SettingsGroup(model.assistantName == AppName.fallback ? "ArjunOS" : "\(model.assistantName) (ArjunOS)") {
                 SettingRow("Version") { value("\(AppVersion.running) (build \(AppVersion.runningBuild))") }
                 SettingRow("Bridge", subtitle: "The local helper this app starts. It should match the app's version.") {
                     value(model.health?.bridgeVersion ?? "Not running")
@@ -26,6 +26,8 @@ struct AboutSettingsPage: View {
                     Button("Copy") { copyInfo() }.buttonStyle(GlassButtonStyle())
                 }
             }
+            UpdateGroup()
+            UpdateLogGroup()
         }
     }
 

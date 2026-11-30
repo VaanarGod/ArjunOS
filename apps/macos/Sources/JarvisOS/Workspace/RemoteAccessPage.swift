@@ -22,6 +22,10 @@ final class RemoteAccessModel {
         busy = true; defer { busy = false }
         do { status = try await c.setCompanion(enabled: on); error = nil; if !on { pairing = nil } } catch { self.error = error.localizedDescription }
     }
+    func setShare(_ app: AppModel, _ on: Bool) async {
+        guard let c = app.bridge, let s = status else { return }
+        do { status = try await c.setCompanion(enabled: s.enabled, shareActivity: on); error = nil } catch { self.error = error.localizedDescription }
+    }
     func pair(_ app: AppModel) async {
         guard let c = app.bridge else { return }
         do { pairing = try await c.pairCompanion(name: deviceName, host: host); error = nil; await refresh(app) } catch { self.error = error.localizedDescription }
@@ -49,12 +53,20 @@ struct RemoteAccessSettingsPage: View {
         @Bindable var r = ra
         SettingsPageScaffold(.remoteAccess) {
             SettingsGroup("Remote access", footer: "Paired devices can only chat with your models. They can't control your Mac, read files, mail or notes, or run commands. On home Wi-Fi the connection isn't encrypted, so use it only on networks you trust. With Tailscale on both devices it's encrypted and works away from home too.") {
-                SettingToggleRow(title: "Let paired phones chat with ArjunOS",
+                SettingToggleRow(title: "Let paired phones chat with \(AppName.current)",
                                  subtitle: ra.status.map { "Listens on port \($0.port) on this Mac's Wi-Fi and Tailscale addresses. macOS may ask once to allow incoming connections." },
                                  isOn: Binding(get: { ra.status?.enabled ?? false }, set: { on in Task { await ra.setEnabled(model, on) } }))
                 if let e = ra.status?.error { SettingStatus(text: e, kind: .bad) }
                 if let s = ra.status, s.enabled, s.running { SettingStatus(text: "On. Open \(s.addresses.first?.url ?? "this Mac's address") on a paired phone.", kind: .good) }
                 if let e = ra.error { SettingStatus(text: e, kind: .bad) }
+            }
+            if let s = ra.status, s.enabled {
+                SettingsGroup("On the iPhone app", footer: "Off by default. When on, paired phones can chat with your agents (their instructions only, never their tools) and see the names and states of running crews, agent tasks and reminders. Chat text, mail, files and notes are never shared. Away from home, Tailscale keeps the connection encrypted: see Settings → Tailscale.") {
+                    SettingToggleRow(title: "Show my agents and activity on paired phones",
+                                     subtitle: "The phone's dashboard and Agents tab use this.",
+                                     isOn: Binding(get: { ra.status?.shareActivity ?? false }, set: { on in Task { await ra.setShare(model, on) } }))
+                    HStack { Spacer(); Button("Open Tailscale settings") { model.openSettings(.tailscale) }.buttonStyle(GlassButtonStyle()) }
+                }
             }
             if let s = ra.status, s.enabled {
                 SettingsGroup("Pair a device", footer: "Each code works for one device and is shown once. Scan it in the ArjunOS iPhone app (apps/ios, see its README) or paste the link there. Any other phone can open it in the browser for the simple web app.") {

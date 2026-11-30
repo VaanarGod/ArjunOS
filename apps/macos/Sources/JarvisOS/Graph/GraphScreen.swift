@@ -314,7 +314,7 @@ private struct KGReaderPanel: View {
                 if let n = gm.note {
                     Circle().fill(gm.categoryColor(n.category)).frame(width: 8, height: 8)
                     Text(n.category.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                    Text(n.origin == "yours" ? "· written by you" : "· made by ArjunOS").font(.caption2).foregroundStyle(.secondary)
+                    Text(n.origin == "yours" ? "· written by you" : "· made by \(AppName.current)").font(.caption2).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button { gm.select(nil, fly: false) } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }

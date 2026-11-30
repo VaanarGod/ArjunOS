@@ -2,19 +2,7 @@
 // Workspace features ported from Odysseus (github.com/odysseus-dev/odysseus, AGPL-3.0). See NOTICE.
 import Foundation
 
-// MARK: Personas (Odysseus presets + character templates)
-public struct PersonaRecord: Codable, Sendable, Equatable, Identifiable {
-    public var id: String
-    public var name: String
-    public var characterName: String
-    public var systemPrompt: String
-    public var temperature: Double
-    public var maxTokens: Int
-    public var builtin: Bool
-    public var personaMemory: String
-    public var personaMemorySchema: String
-}
-
+// MARK: Group presets
 public struct GroupPreset: Codable, Sendable, Equatable, Identifiable {
     public var name: String
     public var participants: [GroupParticipant]
@@ -32,8 +20,6 @@ public struct GroupParticipant: Codable, Sendable, Equatable, Hashable {
     public var name: String?
     public init(model: String, persona: String? = nil, name: String? = nil) { self.model = model; self.persona = persona; self.name = name }
 }
-
-public struct PersonaList: Codable, Sendable { public var active: String?; public var personas: [PersonaRecord]; public var groups: [GroupPreset] }
 
 // MARK: Group chat / debate
 public struct GroupTurn: Codable, Sendable, Equatable {

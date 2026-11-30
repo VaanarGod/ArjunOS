@@ -7,7 +7,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
-from ...inference.base import ChatMessage
+from ...inference.base import ChatMessage, task_opts
 from ..research.utils import untrusted_context_message
 from ..textutil import strip_think
 from .store import DocStore, DocError
@@ -118,7 +118,7 @@ def router(ws, docs: DocStore) -> APIRouter:
         async def sse():
             out = []
             try:
-                async for c in prov.chat_stream(model, msgs, temperature=0.2, max_tokens=8192):
+                async for c in prov.chat_stream(model, msgs, **task_opts(8192, temperature=0.2)):
                     if c.delta:
                         out.append(c.delta); yield f"data: {json.dumps({'delta': c.delta})}\n\n"
                     if getattr(c, "error", None): yield f"data: {json.dumps({'error': c.error})}\n\n"

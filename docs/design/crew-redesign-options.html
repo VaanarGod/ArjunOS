@@ -1,0 +1,161 @@
+<style>
+.dk{font:13px -apple-system,system-ui,sans-serif;color:var(--text-primary)}
+.sl{display:none;border:1px solid var(--border);border-radius:14px;padding:20px 22px;min-height:440px;box-sizing:border-box}
+.sl.on{display:block}
+.sl h2{margin:0 0 4px;font-size:20px}
+.sub{color:var(--text-secondary);margin:0 0 14px;font-size:13px}
+.nav{display:flex;align-items:center;gap:10px;margin-top:10px}
+.nav button{border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:5px 12px;cursor:pointer;font:inherit}
+.nav .n{color:var(--text-muted);font-size:12px}
+.row{display:flex;gap:14px}
+.mock{flex:1.4;border:1px solid var(--border);border-radius:12px;height:300px;display:flex;overflow:hidden;font-size:11px}
+.txt{flex:1;font-size:12.5px;color:var(--text-secondary);line-height:1.5}
+.txt b{color:var(--text-primary)}
+.txt ul{margin:6px 0;padding-left:18px}
+.col{border-right:1px solid var(--border);padding:8px;display:flex;flex-direction:column;gap:6px}
+.main{flex:1;padding:10px;display:flex;flex-direction:column;gap:7px;min-width:0}
+.box{border:1px solid var(--border);border-radius:8px;padding:6px 8px;color:var(--text-secondary)}
+.pan{background:var(--surface-1);border-radius:8px;padding:6px 8px;color:var(--text-secondary)}
+.chip{display:inline-block;border:1px solid var(--border);border-radius:99px;padding:1px 7px;margin:1px;color:var(--text-secondary)}
+.acc{color:var(--text-accent);font-weight:600}
+.ok{color:var(--text-success)} .warn{color:var(--text-warning)}
+.tabs{display:flex;gap:4px}.tab{padding:2px 8px;border-radius:6px;color:var(--text-muted)}.tab.on{background:var(--surface-1);color:var(--text-primary);font-weight:600}
+.comp{margin-top:auto;border:1px solid var(--border);border-radius:10px;padding:6px 8px;display:flex;gap:6px;align-items:center;color:var(--text-muted)}
+.grow{flex:1}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+td,th{border-bottom:1px solid var(--border);padding:6px 8px;text-align:left;vertical-align:top}
+th{color:var(--text-secondary);font-weight:600}
+.k{display:flex;gap:6px;flex:1}.kc{flex:1;background:var(--surface-1);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:5px}
+.card{border:1px solid var(--border);border-radius:7px;padding:4px 6px;color:var(--text-secondary)}
+.msg{max-width:85%;border-radius:10px;padding:6px 8px;background:var(--surface-1);color:var(--text-secondary)}
+.me{align-self:flex-end;border:1px solid var(--border);background:transparent;color:var(--text-primary)}
+.badge{display:inline-block;font-size:11px;padding:1px 8px;border-radius:99px;border:1px solid var(--border);color:var(--text-accent);margin-left:6px;vertical-align:middle}
+</style>
+<div class="dk">
+
+<div class="sl on">
+<h2>Crew page: four ways to make it calmer</h2>
+<p class="sub">Group and Coding tabs are already gone. These options are about everything else on the page.</p>
+<div class="row"><div class="txt" style="flex:1">
+<b>What makes it crowded today (from your screenshots)</b>
+<ul>
+<li>The <b>Settings panel opens inline</b> and covers the agent panels: memory picker, review toggle, the split plan, RAM meter and a FILES list all at once.</li>
+<li>The <b>composer is a tall card at the top</b> with files, boss, workers, settings, help, status and Start crammed into three rows.</li>
+<li>The <b>232 px history column</b> is always open, even when there is one run in it.</li>
+<li>During a run, the <b>graph legend, Workspace panels, final answer and timeline</b> are stacked in one long scroll, each panel with its own scrollbar and chat box.</li>
+</ul></div>
+<div class="txt" style="flex:1">
+<b>Shared rules for every option</b>
+<ul>
+<li>One primary action visible at a time (Start, or Stop while running).</li>
+<li>Rarely changed options (memory mode, review, split plan, RAM) move <b>behind a gear popover</b>, not inline.</li>
+<li>The five-step explainer lives behind <b>?</b> only.</li>
+<li>Same layout in Classic and Dark: Classic gets glass surfaces, Dark gets flat panels with hairlines.</li>
+</ul></div></div>
+</div>
+
+<div class="sl">
+<h2>Option A · Focus <span class="badge">recommended</span></h2>
+<p class="sub">Composer at the bottom like the main chat, the run split into tabs.</p>
+<div class="row">
+<div class="mock">
+<div class="col" style="width:26px;align-items:center">☰<br>✎</div>
+<div class="main">
+<div><b style="color:var(--text-primary)">Read the research proposal…</b> <span class="ok">● Boss</span> <span class="ok">● W1</span> <span class="warn">● W2</span></div>
+<div class="tabs"><span class="tab on">Answer</span><span class="tab">Team (3)</span><span class="tab">Graph</span><span class="tab">Activity</span></div>
+<div class="pan" style="flex:1">The boss's final answer fills this space. While working: a live progress line and any "needs you" or approval cards pinned on top.</div>
+<div class="comp">📎 <span class="grow">Follow-up or a new job…</span><span class="chip">👑 nemotron</span><span class="chip">👥 2 models</span>⚙ <span class="acc">Run ↵</span></div>
+</div></div>
+<div class="txt">
+<b>What changes</b><ul>
+<li>History becomes a slide-over (☰), so the run gets the full width.</li>
+<li>One-line composer at the bottom; boss and workers are chips.</li>
+<li>Answer, Team (the agent panels, one at a time or 2-up), Graph and Activity are tabs instead of one long scroll.</li></ul>
+<b>Good:</b> closest to the main chat, least code to move.<br><b>Trade-off:</b> you can't see the graph and the panels at the same time.</div>
+</div></div>
+
+<div class="sl">
+<h2>Option B · Inspector</h2>
+<p class="sub">Results in the middle, all setup in a collapsible panel on the right (like Xcode or Figma).</p>
+<div class="row">
+<div class="mock">
+<div class="col" style="width:70px">CREW CHATS<div class="box">Read the res…</div><div class="box">Compare PDFs</div></div>
+<div class="main">
+<div class="box" style="color:var(--text-primary)">Read the research proposal, give me feedback…</div>
+<div class="row" style="gap:6px;flex:1"><div class="pan" style="flex:1">Boss<br>plan ready…</div><div class="pan" style="flex:1">Worker 1<br>Part 1 report…</div><div class="pan" style="flex:1">Worker 2<br>8.1 Summary…</div></div>
+<div class="pan">Final answer ▸</div>
+</div>
+<div class="col" style="width:92px;border-right:0;border-left:1px solid var(--border)"><b style="color:var(--text-primary)">Setup</b><span>👑 Boss</span><span>👥 Workers</span><span>📎 1 file</span><span>Memory ▾</span><span>☑ Review</span><div class="pan">RAM 4.1 GB free</div><span class="acc" style="margin-top:auto">▶ Start</span></div>
+</div>
+<div class="txt">
+<b>What changes</b><ul>
+<li>The top composer card disappears; the job is a single line above the results.</li>
+<li>Everything about <i>how</i> the crew runs (models, files, memory, review, RAM) is in a right-hand inspector you can hide.</li>
+<li>Agent panels get the middle, side by side.</li></ul>
+<b>Good:</b> power users see every knob without anything covering the work.<br><b>Trade-off:</b> three columns are tight on a 13-inch screen; the inspector should auto-hide while a run is going.</div>
+</div></div>
+
+<div class="sl">
+<h2>Option C · Board</h2>
+<p class="sub">The run as a board of cards in columns: Waiting, Working, Done. The answer sits on top when ready.</p>
+<div class="row">
+<div class="mock">
+<div class="main">
+<div class="row" style="gap:6px;align-items:center"><b style="color:var(--text-primary)">Read the research proposal…</b><span class="grow"></span><span class="chip">⚙</span><span class="chip">■ Stop</span></div>
+<div class="pan"><span class="ok">✓</span> Final answer · 3 suggestions for the proposal ▸</div>
+<div class="k">
+<div class="kc"><b>Waiting</b><div class="card">Boss · asleep</div></div>
+<div class="kc"><b>Working</b><div class="card">Part 2 of 2<br>qwen3.5:2b · 8.1 Summary…</div></div>
+<div class="kc"><b>Done</b><div class="card">Part 1 of 2<br>qwen3.5:0.8b · report ▸</div></div>
+</div></div></div>
+<div class="txt">
+<b>What changes</b><ul>
+<li>Each agent is a small card with its last line; click one to open the full report in a side sheet (with its "ask about its work" box).</li>
+<li>No long panels with their own scrollbars on the page.</li>
+<li>Setup happens before the run in a compact sheet, then gets out of the way.</li></ul>
+<b>Good:</b> easiest to see at a glance who is stuck or done, scales to many workers.<br><b>Trade-off:</b> reading a report takes one extra click.</div>
+</div></div>
+
+<div class="sl">
+<h2>Option D · Chat thread</h2>
+<p class="sub">A crew run reads like a conversation: your job, then the boss and workers posting as they go.</p>
+<div class="row">
+<div class="mock">
+<div class="col" style="width:26px;align-items:center">☰</div>
+<div class="main">
+<div class="msg me">Read the research proposal and give me feedback · 📎 Proposal.docx</div>
+<div class="msg">👑 Boss: split into 2 parts, workers qwen3.5 ×2</div>
+<div class="msg">👥 Part 1 done · Review report ▸</div>
+<div class="msg">👥 Part 2 working… <span class="warn">needs you?</span></div>
+<div class="msg">👑 Final answer ▸</div>
+<div class="comp"><span class="grow">Reply to the boss…</span>⚙ <span class="acc">↵</span></div>
+</div></div>
+<div class="txt">
+<b>What changes</b><ul>
+<li>No separate workspace; every update is a message, reports are collapsible cards in the thread.</li>
+<li>Questions from workers and approvals appear inline, where you're already looking.</li>
+<li>The graph moves to a small button in the header.</li></ul>
+<b>Good:</b> feels like the rest of ArjunOS; very little chrome.<br><b>Trade-off:</b> long runs make a long thread; side-by-side comparison of reports is harder.</div>
+</div></div>
+
+<div class="sl">
+<h2>Side by side</h2>
+<p class="sub">How the four options compare.</p>
+<table>
+<tr><th></th><th>A · Focus</th><th>B · Inspector</th><th>C · Board</th><th>D · Chat thread</th></tr>
+<tr><td>Feels least crowded</td><td>●●●</td><td>●●</td><td>●●●</td><td>●●●</td></tr>
+<tr><td>See all agents at once</td><td>●● (Team tab)</td><td>●●●</td><td>●●●</td><td>●</td></tr>
+<tr><td>Setup always visible</td><td>● (gear)</td><td>●●●</td><td>● (sheet)</td><td>● (gear)</td></tr>
+<tr><td>Fits a 13-inch screen</td><td>●●●</td><td>●</td><td>●●</td><td>●●●</td></tr>
+<tr><td>Work to build</td><td>small</td><td>medium</td><td>medium</td><td>large</td></tr>
+</table>
+<p class="txt" style="margin-top:14px"><b>My pick: A (Focus)</b>, maybe borrowing C's status cards for the Team tab. It fixes the two worst problems (inline Settings covering the work, the tall top composer) with the least risk. Tell me a letter, or mix and match (for example "A with the board for Team").</p>
+</div>
+
+<div class="nav"><button onclick="go(-1)">‹ Back</button><button onclick="go(1)">Next ›</button><span class="n" id="crewN"></span></div>
+</div>
+<script>
+(function(){const s=[...document.querySelectorAll('.dk .sl')];let i=0;const n=document.getElementById('crewN');
+function show(){s.forEach((x,j)=>x.classList.toggle('on',j===i));n.textContent=(i+1)+' / '+s.length;}
+window.go=function(d){i=Math.max(0,Math.min(s.length-1,i+d));show();};show();})();
+</script>

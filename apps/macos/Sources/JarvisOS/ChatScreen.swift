@@ -139,7 +139,7 @@ struct MessageRow: View {
                     TypingDots()
                 } else if !message.content.isEmpty {
                     RichText(key: message.id.uuidString, markdown: message.content)
-                    if !streaming { MessageActions(text: message.content, onRegenerate: isLast && !model.isStreaming ? { model.regenerate() } : nil) }
+                    if !streaming { MessageActions(text: message.content, speed: message.speedLabel, onRegenerate: isLast && !model.isStreaming ? { model.regenerate() } : nil) }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -149,14 +149,35 @@ struct MessageRow: View {
 /// Small action row under a finished answer.
 struct MessageActions: View {
     let text: String
+    var speed: String? = nil
     var onRegenerate: (() -> Void)? = nil
+    @Environment(AppModel.self) private var model
     @State private var copied = false
+    @State private var readingThis = false
+    @State private var preparing = false
     var body: some View {
         HStack(spacing: 14) {
             if let onRegenerate {
                 Button(action: onRegenerate) { Label("Regenerate", systemImage: "arrow.clockwise").font(.caption).foregroundStyle(.secondary) }
                     .buttonStyle(.plain).help("Answer again (uses the model chosen in the composer)")
             }
+            if let speed {
+                Label(speed, systemImage: "speedometer").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    .help(speed.hasPrefix("≈") ? "Answer speed, estimated from its length (the engine did not report a token count)" : "Answer speed: tokens per second while it was written")
+            }
+            let reading = readingThis && model.voice.speaking
+            Button {
+                if reading || preparing { model.voice.stopSpeaking(); readingThis = false; preparing = false }
+                else {
+                    preparing = true
+                    Task { await model.voice.speak(text); preparing = false; readingThis = model.voice.speaking }
+                }
+            } label: {
+                Label(preparing ? "Preparing…" : (reading ? "Stop" : "Read aloud"), systemImage: reading || preparing ? "stop.fill" : "speaker.wave.2").font(.caption)
+                    .foregroundStyle(reading || preparing ? Theme.accent : Color.secondary)
+            }
+            .buttonStyle(.plain).help(reading ? "Stop reading" : "Read this answer aloud with the voice chosen in Settings → Voice")
+            .onChange(of: model.voice.speaking) { _, on in if !on { readingThis = false } }
             Button {
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
                 copied = true; DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
@@ -206,6 +227,7 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            ChatVideoChips()
             if !model.drafts.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) { ForEach(model.drafts) { DraftChip(draft: $0) } } }
             }
@@ -220,6 +242,7 @@ struct Composer: View {
                 Menu {
                     Button("Attach files…") { FilePicker.pick(into: model) }
                     Button("Paste image") { ClipboardPaste.pasteImage(into: model) }.disabled(!ClipboardPaste.hasImage())
+                    Button("YouTube video…") { YouTubePrompt.ask(into: model) }
                     Divider()
                     Button("New chat") { model.newConversation() }
                     Button("New temporary chat (never saved)") { model.newConversation(temporary: true) }

@@ -53,7 +53,7 @@ final class ComputerController {
     private func begin(_ m: String) {
         if !active {
             active = true; mode = m
-            if m == "desktop" { overlay.show("ArjunOS is controlling your Mac"); takeover.start() }
+            if m == "desktop" { overlay.show("\(AppName.current) is controlling your Mac"); takeover.start() }
             watchApprovals()
         }
     }
@@ -66,7 +66,7 @@ final class ComputerController {
                 guard let self else { return }
                 if self.mode == "desktop", let a = self.approvalsProvider?().first(where: { $0.tool.hasPrefix("computer:") && $0.tool != "computer:start" }) {
                     func str(_ k: String) -> String { if case .string(let v)? = a.args[k] { return v } else { return "" } }
-                    self.overlay.showApproval(id: a.id, headline: "ArjunOS wants to do this", what: str("do"), where: str("where"), why: str("why")) { ok in
+                    self.overlay.showApproval(id: a.id, headline: "\(AppName.current) wants to do this", what: str("do"), where: str("where"), why: str("why")) { ok in
                         Task { @MainActor in self.overlay.hideApproval(); await self.resolveApproval?(a.id, ok) }
                     }
                 } else { self.overlay.hideApproval() }

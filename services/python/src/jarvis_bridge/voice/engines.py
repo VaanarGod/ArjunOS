@@ -1,4 +1,4 @@
-"""Speech engines that run as separate local programs (never imported or linked): sherpa-onnx (Whisper, NVIDIA Parakeet, Piper voices)
+"""Speech engines that run as separate local programs (never imported or linked): sherpa-onnx (Whisper, NVIDIA Parakeet, Piper and Kokoro voices)
 and, when the user already has it, whisper.cpp. The app falls back to Apple's on-device speech when none is installed.
 
 Safety: only programs inside ArjunOS's own models folder (downloaded with consent and verified) or a whisper.cpp program found in the
@@ -9,10 +9,12 @@ from __future__ import annotations
 import json, os, re, shutil, subprocess, tempfile, time
 from dataclasses import dataclass
 from pathlib import Path
+from . import kokoro as K
 
 WHISPER_CPP_NAMES = ("whisper-cli", "whisper-cpp")
 WHISPER_CPP_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
 GGML_DIRS = ("~/.cache/whisper.cpp", "~/.cache/whisper", "~/whisper.cpp/models", "/opt/homebrew/share/whisper-cpp", "/opt/homebrew/share/whisper.cpp")
+WHISPER_SIZES = ("base.en", "small.en", "medium.en", "large-v3-turbo", "large-v3")   # smallest first; see downloads/catalog.py WHISPER_GGML
 MAX_AUDIO_BYTES = 30 * 1024 * 1024          # ~15 minutes of 16 kHz mono
 MAX_SPEAK_CHARS = 4000
 STT_TIMEOUT, TTS_TIMEOUT = 180, 120
@@ -38,6 +40,7 @@ class Found:
     whisper_onnx: dict | None = None        # encoder/decoder/tokens
     parakeet: dict | None = None            # encoder/decoder/joiner/tokens
     piper_voice: dict | None = None         # model/tokens/data_dir
+    kokoro: dict | None = None              # model/voices/tokens/data_dir
 
 
 class VoiceEngines:
@@ -55,11 +58,15 @@ class VoiceEngines:
             f.sherpa_lib = _first(tools, "*/lib")
             for exe in (f.sherpa_stt, f.sherpa_tts):                        # archives made on some systems lose the executable bit
                 if exe and not os.access(exe, os.X_OK): os.chmod(exe, 0o755)
+            if f.sherpa_tts and _sherpa_major(f.sherpa_tts) >= 2:             # 2.x dropped the built-in espeak-ng, so Piper voices can't
+                f.sherpa_tts = None                                           # turn text into phonemes; speech input still works with it
         for n in WHISPER_CPP_NAMES:                                       # a whisper.cpp the user installed (e.g. Homebrew)
             p = self._which(n) or next((str(Path(d) / n) for d in self._dirs if (Path(d) / n).is_file()), None)
             if p and os.access(p, os.X_OK): f.whisper_cpp = Path(p); break
-        g = self.dir / "stt" / "ggml-base.en.bin"
-        if g.is_file(): f.ggml_model = g
+        want = getattr(self.settings.value, "voice_whisper_model", "base.en")
+        ours = [self.dir / "stt" / f"ggml-{w}.bin" for w in (want, *WHISPER_SIZES) if w]       # the chosen size, else the smallest we have
+        g = next((p for p in ours if p.is_file()), None)
+        if g: f.ggml_model = g
         elif f.whisper_cpp:                                               # a model the user already has for whisper.cpp
             for d in self._ggml_dirs:
                 hit = _first(Path(d).expanduser(), "ggml-base.en.bin") or _first(Path(d).expanduser(), "ggml-small.en.bin") or _first(Path(d).expanduser(), "ggml-*.bin")
@@ -75,6 +82,10 @@ class VoiceEngines:
         if (v / ".complete").is_file():
             m, t, d = _first(v, "*/*.onnx"), _first(v, "*/tokens.txt"), _first(v, "*/espeak-ng-data")
             if m and t and d: f.piper_voice = {"model": m, "tokens": t, "data_dir": d}
+        k = self.dir / "tts" / "kokoro-multi-lang-v1_0"
+        if (k / ".complete").is_file():
+            m, vs, t, d = _first(k, "*/model*.onnx"), _first(k, "*/voices.bin"), _first(k, "*/tokens.txt"), _first(k, "*/espeak-ng-data")
+            if m and vs and t and d: f.kokoro = {"model": m, "voices": vs, "tokens": t, "data_dir": d, "lexicon_zh": _first(k, "*/lexicon-zh.txt")}
         return f
 
     def status(self) -> dict:
@@ -82,17 +93,27 @@ class VoiceEngines:
         whisper_ready = bool((f.whisper_cpp and f.ggml_model) or (f.sherpa_stt and f.whisper_onnx))
         parakeet_ready = bool(f.sherpa_stt and f.parakeet)
         piper_ready = bool(f.sherpa_tts and f.piper_voice)
+        kokoro_ready = bool(f.sherpa_tts and f.kokoro)
+        picked = list(getattr(c, "voice_kokoro_list", None) or K.RECOMMENDED)
+        kvoice = getattr(c, "voice_kokoro_voice", K.DEFAULT_VOICE)
         need = lambda *ids: [i for i in ids if i]
-        whisper_offer = need("stt.whisper-ggml-base.en") if f.whisper_cpp and not f.ggml_model else need(None if f.sherpa_stt else "tool.sherpa-onnx", None if f.whisper_onnx else "stt.whisper-base.en")
+        whisper_offer = need(f"stt.whisper-ggml-{getattr(c, 'voice_whisper_model', 'base.en')}") if f.whisper_cpp and not f.ggml_model else need(None if f.sherpa_stt else "tool.sherpa-onnx", None if f.whisper_onnx else "stt.whisper-base.en")
+        want = getattr(c, "voice_whisper_model", "base.en")
+        sizes = [{"id": w, "installed": (self.dir / "stt" / f"ggml-{w}.bin").is_file(), "download": f"stt.whisper-ggml-{w}"} for w in WHISPER_SIZES]
         return {
             "stt": {"setting": c.voice_stt, "active": self.stt_engine(f),
+                    "whisper_model": want, "whisper_model_in_use": f.ggml_model.name.removeprefix("ggml-").removesuffix(".bin") if f.ggml_model and f.whisper_cpp else None,
+                    "whisper_models": sizes,
                     "engines": [{"id": "whisper", "title": "Whisper", "ready": whisper_ready, "via": "whisper.cpp" if (f.whisper_cpp and f.ggml_model) else ("sherpa-onnx" if whisper_ready else None),
                                  "whisper_cpp": str(f.whisper_cpp) if f.whisper_cpp else None, "offer": [] if whisper_ready else whisper_offer},
                                 {"id": "parakeet", "title": "NVIDIA Parakeet", "ready": parakeet_ready, "via": "sherpa-onnx" if parakeet_ready else None,
                                  "offer": [] if parakeet_ready else need(None if f.sherpa_stt else "tool.sherpa-onnx", None if f.parakeet else "stt.parakeet-tdt-0.6b-v2")},
                                 {"id": "apple", "title": "Apple on-device speech", "ready": True, "via": "macOS", "offer": []}]},
             "tts": {"setting": c.voice_tts, "active": self.tts_engine(f), "speak_replies": c.voice_speak_replies,
-                    "engines": [{"id": "piper", "title": "Piper", "ready": piper_ready, "via": "sherpa-onnx" if piper_ready else None,
+                    "kokoro_voice": kvoice, "kokoro_voices": [v | {"picked": v["id"] in picked} for v in K.voices()],
+                    "engines": [{"id": "kokoro", "title": "Kokoro", "ready": kokoro_ready, "via": "sherpa-onnx" if kokoro_ready else None,
+                                 "offer": [] if kokoro_ready else need(None if f.sherpa_tts else "tool.sherpa-onnx", None if f.kokoro else "tts.kokoro-multi-lang-v1_0")},
+                                {"id": "piper", "title": "Piper", "ready": piper_ready, "via": "sherpa-onnx" if piper_ready else None,
                                  "offer": [] if piper_ready else need(None if f.sherpa_tts else "tool.sherpa-onnx", None if f.piper_voice else "tts.piper-libritts_r-medium")},
                                 {"id": "apple", "title": "Apple voices", "ready": True, "via": "macOS", "offer": []}]},
         }
@@ -105,10 +126,12 @@ class VoiceEngines:
         return next(e for e in ("whisper", "parakeet", "apple") if ok[e])
 
     def tts_engine(self, f: Found | None = None) -> str:
+        """The chosen voice engine when it is installed, else the first installed (Kokoro, then Piper), else Apple."""
         f = f or self.find(); want = self.settings.value.voice_tts
-        piper = bool(f.sherpa_tts and f.piper_voice)
+        ok = {"kokoro": bool(f.sherpa_tts and f.kokoro), "piper": bool(f.sherpa_tts and f.piper_voice), "apple": True}
         if want == "apple": return "apple"
-        return "piper" if piper else "apple"
+        if want in ok and ok[want]: return want
+        return next(e for e in ("kokoro", "piper", "apple") if ok[e])
 
     # ------------------------------------------------------------ running
     def _env(self, f: Found) -> dict:
@@ -125,7 +148,8 @@ class VoiceEngines:
         with tempfile.TemporaryDirectory(prefix="arjun-voice-") as td:
             src = Path(td) / "in.wav"; src.write_bytes(wav); os.chmod(src, 0o600)
             if engine == "whisper" and f.whisper_cpp and f.ggml_model:
-                args = [str(f.whisper_cpp), "-m", str(f.ggml_model), "-f", str(src), "-nt", "-np", "-l", "en"]
+                lang = "en" if f.ggml_model.name.endswith(".en.bin") else "auto"          # the large models recognise the spoken language
+                args = [str(f.whisper_cpp), "-m", str(f.ggml_model), "-f", str(src), "-nt", "-np", "-l", lang]
                 out = self._exec(args, f, STT_TIMEOUT)
                 text = " ".join(l.strip() for l in out.stdout.splitlines() if l.strip())
                 via = "whisper.cpp"
@@ -143,16 +167,26 @@ class VoiceEngines:
                 raise VoiceError(409, f"The {engine} engine isn't installed. Settings → Voice can download it.")
         return {"text": text.strip(), "engine": engine, "via": via, "seconds": round(time.monotonic() - t0, 2)}
 
-    def speak(self, text: str) -> bytes:
+    def speak(self, text: str, voice: str | None = None) -> bytes:
+        """WAV audio of `text` in the active local voice. `voice` (a Kokoro voice id) tries that voice instead of the chosen one."""
         text = re.sub(r"\s+", " ", _plain(text)).strip()[:MAX_SPEAK_CHARS]
         if not text: raise VoiceError(400, "Nothing to say.")
         f = self.find()
-        if self.tts_engine(f) != "piper": raise VoiceError(409, "No Piper voice is installed; the app speaks with an Apple voice instead.")
-        v = f.piper_voice
+        engine = "kokoro" if voice and f.sherpa_tts and f.kokoro else self.tts_engine(f)
+        if voice and engine != "kokoro": raise VoiceError(409, "Kokoro isn't installed yet. Download it in Settings → Voice.")
+        if engine == "apple": raise VoiceError(409, "No local voice is installed; the app speaks with an Apple voice instead.")
         with tempfile.TemporaryDirectory(prefix="arjun-voice-") as td:
             out = Path(td) / "out.wav"
-            self._exec([str(f.sherpa_tts), f"--vits-model={v['model']}", f"--vits-tokens={v['tokens']}", f"--vits-data-dir={v['data_dir']}",
-                        "--num-threads=4", f"--output-filename={out}", text], f, TTS_TIMEOUT)
+            if engine == "kokoro":
+                k, vid = f.kokoro, voice if voice in K.VOICE_IDS else getattr(self.settings.value, "voice_kokoro_voice", K.DEFAULT_VOICE)
+                args = [str(f.sherpa_tts), f"--kokoro-model={k['model']}", f"--kokoro-voices={k['voices']}", f"--kokoro-tokens={k['tokens']}",
+                        f"--kokoro-data-dir={k['data_dir']}", f"--kokoro-lang={K.lang(vid)}", f"--sid={K.sid(vid)}"]
+                if K.lang(vid) == "zh" and k.get("lexicon_zh"): args.append(f"--kokoro-lexicon={k['lexicon_zh']}")     # Chinese is read with the package's lexicon
+            else:
+                v = f.piper_voice
+                args = [str(f.sherpa_tts), f"--vits-model={v['model']}", f"--vits-tokens={v['tokens']}", f"--vits-data-dir={v['data_dir']}"]
+            said = " " + text if text.startswith("-") else text                  # never read as one of the program's own options
+            self._exec([*args, "--num-threads=4", f"--output-filename={out}", said], f, TTS_TIMEOUT)
             if not out.is_file(): raise VoiceError(502, "The voice program did not produce audio.")
             return out.read_bytes()
 
@@ -162,6 +196,12 @@ class VoiceEngines:
         except OSError as e: raise VoiceError(502, f"The speech program could not start ({e.strerror or type(e).__name__}).")
         if r.returncode != 0: raise VoiceError(502, f"The speech program failed (exit {r.returncode}): {(r.stderr or '').strip()[-300:]}")
         return r
+
+
+def _sherpa_major(exe: Path) -> int:
+    """The sherpa-onnx major version from its release folder name (sherpa-onnx-v1.13.8-osx-arm64-shared); 0 when unknown."""
+    m = re.search(r"sherpa-onnx-v(\d+)\.", str(exe))
+    return int(m.group(1)) if m else 0
 
 
 def _sherpa_text(out: str) -> str:

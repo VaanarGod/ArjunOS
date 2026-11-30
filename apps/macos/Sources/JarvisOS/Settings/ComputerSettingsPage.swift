@@ -14,13 +14,13 @@ struct ComputerSettingsPage: View {
         let s = model.settings
         let consented = s?.computerConsented ?? false
         SettingsPageScaffold(.computer) {
-            SettingsGroup("Permission", footer: "A local model on this Mac plans the steps and ArjunOS carries them out. Nothing is sent anywhere. Screenshots and the text read from your screen stay on this Mac. You can stop a task at any time with the Stop button or ⌃⌥⎋.") {
+            SettingsGroup("Permission", footer: "A local model on this Mac plans the steps and \(AppName.current) carries them out. Nothing is sent anywhere. Screenshots and the text read from your screen stay on this Mac. You can stop a task at any time with the Stop button or ⌃⌥⎋.") {
                 SettingToggleRow(title: "Let \(model.assistantName) operate the browser and apps", subtitle: "Off until you turn it on. Passwords, payment details and codes are never typed for you.",
                                  isOn: Binding(get: { consented }, set: { v in Task { await model.updateComputerSettings(consented: v) } }))
                     .disabled(s == nil)
             }
             SettingsGroup("What it may control", footer: "The browser mode is the safer one: it reads and clicks the page itself and needs no macOS permission. Desktop mode can click and type in any app except terminals, password managers and System Settings, and it asks before it uses each app for the first time.") {
-                SettingToggleRow(title: "The built-in browser", subtitle: "Works on web pages in ArjunOS.",
+                SettingToggleRow(title: "The built-in browser", subtitle: "Works on web pages in \(AppName.current).",
                                  isOn: Binding(get: { s?.computerBrowserEnabled ?? true }, set: { v in Task { await model.updateComputerSettings(browser: v) } }))
                     .disabled(!consented)
                 SettingRow("Browser profile", subtitle: (s?.computerBrowserProfile ?? "private") == "private" ? "A throwaway browser with none of your logins. Safest." : "Your own browser, including the sites you are signed in to.") {
@@ -49,7 +49,7 @@ struct ComputerSettingsPage: View {
                 }
             }
             if consented && (s?.computerDesktopEnabled ?? false) {
-                SettingsGroup("Desktop control", footer: "The built-in driver uses the real mouse, so you should leave the Mac alone while it works; it stops by itself if you touch the mouse or keyboard. The optional Cua Driver sends input to one window in the background, so you can keep working in another app. Install it from cua.ai, then choose it here. Cua Driver may send anonymous usage statistics of its own; ArjunOS starts it with that switched off, and you can turn it off for good with “cua-driver config telemetry disable”.") {
+                SettingsGroup("Desktop control", footer: "The built-in driver uses the real mouse, so you should leave the Mac alone while it works; it stops by itself if you touch the mouse or keyboard. The optional Cua Driver sends input to one window in the background, so you can keep working in another app. Install it from cua.ai, then choose it here. Cua Driver may send anonymous usage statistics of its own; \(AppName.current) starts it with that switched off, and you can turn it off for good with “cua-driver config telemetry disable”.") {
                     SettingRow("Driver", subtitle: (s?.computerDesktopBackend ?? "builtin") == "cua" ? "Cua Driver: background input. Needs its own macOS permissions." : "Built-in: Accessibility and the real mouse.") {
                         DropdownPicker(options: [SettingOption(value: "builtin", title: "Built-in"), SettingOption(value: "cua", title: "Cua Driver (optional)")],
                                        selection: Binding(get: { s?.computerDesktopBackend ?? "builtin" }, set: { v in Task { await model.updateComputerSettings(backend: v) } }))

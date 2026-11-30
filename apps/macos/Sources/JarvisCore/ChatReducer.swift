@@ -85,6 +85,23 @@ public enum ChatReducer {
             default: return MessageActivity(id: id, kind: "file", title: "Created file", detail: name, status: "done", output: t.output, path: path)
             }
         }
+        if t.name == "calendar" || t.name == "apple_notes" {
+            func str(_ k: String) -> String { if case .string(let v)? = t.args?[k] { return v } else { return "" } }
+            let cal = t.name == "calendar", kind = cal ? "calendar" : "apple_notes", app = cal ? "Calendar" : "Apple Notes"
+            switch t.status {
+            case "running": return MessageActivity(id: id, kind: kind, title: "Using \(app)", detail: str("request"), status: "running")
+            case "error": return MessageActivity(id: id, kind: kind, title: "\(app) didn't work", detail: t.error, status: "error")
+            default:
+                if !str("read").isEmpty { return MessageActivity(id: id, kind: kind, title: cal ? "Read your calendar" : "Read your notes", detail: str("read"), status: "done") }
+                if case .bool(true)? = t.args?["asked"] { return MessageActivity(id: id, kind: kind, title: "Calendar needs a time", detail: str("title"), status: "done") }
+                if cal {
+                    let when = str("start").replacingOccurrences(of: "T", with: " ")
+                    return MessageActivity(id: id, kind: kind, title: "Added to Calendar", detail: [str("title"), when, str("calendar")].filter { !$0.isEmpty }.joined(separator: " · "), status: "done")
+                }
+                if case .bool(true)? = t.args?["appended"] { return MessageActivity(id: id, kind: kind, title: "Added to a note", detail: str("title"), status: "done", output: t.output) }
+                return MessageActivity(id: id, kind: kind, title: "Saved to Apple Notes", detail: [str("title"), str("folder")].filter { !$0.isEmpty }.joined(separator: " · "), status: "done", output: t.output)
+            }
+        }
         if t.name == "computer" {
             func str(_ k: String) -> String { if case .string(let v)? = t.args?[k] { return v } else { return "" } }
             func int(_ k: String) -> Int { if case .number(let v)? = t.args?[k] { return Int(v) } else { return 0 } }

@@ -13,6 +13,8 @@ final class VoiceModel: NSObject {
     var level: Float = 0                        // input meter while recording (0...1)
     var speaking = false
     var lastTranscript: TranscriptResult?
+    var speakNote: String?                      // why the last reply was spoken with an Apple voice instead of the local one
+    var previewing: String?                     // the Kokoro voice being previewed
 
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private var recorder: AVAudioRecorder?
@@ -128,23 +130,43 @@ final class VoiceModel: NSObject {
         let text = VoicePlan.speakable(markdown)
         guard !text.isEmpty else { return }
         stopSpeaking()
-        if status == nil { await refresh() }
-        if status?.tts.active == "piper", let c = app?.bridge, let wav = try? await c.speak(text), let p = try? AVAudioPlayer(data: wav) {
-            player = p; p.delegate = self; speaking = true; p.play(); return
+        await refresh()                                                    // a voice downloaded or chosen since the last look is used straight away
+        let local = status?.tts.active ?? "apple"
+        if local != "apple", let c = app?.bridge {
+            do {
+                let p = try AVAudioPlayer(data: try await c.speak(text))
+                player = p; p.delegate = self; speaking = true; speakNote = nil; p.play(); return
+            } catch {
+                speakNote = "The \(local.capitalized) voice didn't work (\(error.localizedDescription)), so an Apple voice read this instead."
+            }
         }
         let u = AVSpeechUtterance(string: text); u.rate = AVSpeechUtteranceDefaultSpeechRate
         synth.delegate = self; speaking = true; synth.speak(u)
     }
-    func stopSpeaking() { player?.stop(); player = nil; if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }; speaking = false }
+    /// Plays a short sample of one Kokoro voice (Settings → Voice); a second press stops it.
+    func preview(_ voice: String, text: String) async {
+        let again = previewing == voice
+        stopSpeaking()
+        guard !again, let c = app?.bridge else { return }
+        previewing = voice
+        do {
+            let p = try AVAudioPlayer(data: try await c.speak(text, voice: voice))
+            guard previewing == voice else { return }
+            player = p; p.delegate = self; speaking = true; speakNote = nil; p.play()
+        } catch { previewing = nil; speakNote = "Couldn't play that voice: \(error.localizedDescription)" }
+    }
+    func stopSpeaking() { player?.stop(); player = nil; if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }; speaking = false; previewing = nil }
 
-    func setEngines(stt: String? = nil, tts: String? = nil, speakReplies: Bool? = nil) async {
+    func setEngines(stt: String? = nil, tts: String? = nil, speakReplies: Bool? = nil, whisperModel: String? = nil,
+                    kokoroVoice: String? = nil, kokoroList: [String]? = nil) async {
         if stt == "apple" { declinedDownload = true }
-        _ = try? await app?.bridge?.updateVoiceSettings(stt: stt, tts: tts, speakReplies: speakReplies)
+        _ = try? await app?.bridge?.updateVoiceSettings(stt: stt, tts: tts, speakReplies: speakReplies, whisperModel: whisperModel,
+                                                         kokoroVoice: kokoroVoice, kokoroList: kokoroList)
         await refresh()
     }
 }
 
 extension VoiceModel: AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { Task { @MainActor in self.speaking = false } }
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { Task { @MainActor in self.speaking = false; self.previewing = nil } }
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { Task { @MainActor in self.speaking = false } }
 }

@@ -7,6 +7,8 @@ import { REPO_URL, DOWNLOAD_URL } from '../data/content'
 const commandList = [
   { group: 'Navigation', items: [
     { icon: Home, label: 'Home', action: '/' },
+    { icon: FileText, label: "What's new in 0.2.0", action: '/whats-new' },
+    { icon: Settings, label: 'Setup guide', action: '/setup' },
     { icon: Cpu, label: 'Features', action: '/features' },
     { icon: Monitor, label: 'Product', action: '/product' },
     { icon: Download, label: 'Download', action: '/download' },

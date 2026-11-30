@@ -1,0 +1,30 @@
+{
+ "installed": true,
+ "app": "/Applications/Tailscale.app",
+ "cli": "/usr/local/bin/tailscale",
+ "autostart": true,
+ "running": true,
+ "state": "connected",
+ "backend_state": "Running",
+ "online": true,
+ "ips": [
+  "100.64.0.5"
+ ],
+ "dns_name": "mac.tail1.ts.net",
+ "tailnet": "me@example",
+ "peers": [
+  {
+   "name": "iphone",
+   "dns_name": "iphone.tail1.ts.net",
+   "os": "iOS",
+   "online": true,
+   "ips": [
+    "100.64.0.9"
+   ]
+  }
+ ],
+ "health": [],
+ "last_autostart": null,
+ "checked_at": 0,
+ "detail": "Connected to your tailnet."
+}

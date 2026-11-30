@@ -366,7 +366,7 @@ struct CrewJobBubble: View {
     }
 }
 
-private struct NeedsYouCard: View {
+struct NeedsYouCard: View {
     @Environment(AppModel.self) private var model
     let item: CrewEvent.NeedsUser
     @State private var text = ""

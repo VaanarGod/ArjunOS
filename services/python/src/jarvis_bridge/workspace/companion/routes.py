@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 class ConfigIn(BaseModel):
     enabled: bool
     port: Optional[int] = Field(default=None, ge=1024, le=65535)
+    share_activity: Optional[bool] = None
 
 
 class PairIn(BaseModel):
@@ -24,7 +25,7 @@ def router(companion) -> APIRouter:
     async def status(): return companion.status()
 
     @r.put("/v1/companion")
-    async def configure(c: ConfigIn): return await companion.configure(c.enabled, c.port)
+    async def configure(c: ConfigIn): return await companion.configure(c.enabled, c.port, c.share_activity)
 
     @r.post("/v1/companion/pair")
     async def pair(p: PairIn):

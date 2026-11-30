@@ -1,0 +1,57 @@
+{
+ "name": "arjunos",
+ "version": "0.1.0",
+ "device": "iPhone",
+ "mac": "Mac mini",
+ "offline": false,
+ "share_activity": true,
+ "services": [
+  {
+   "id": "models",
+   "title": "Local models",
+   "on": true
+  },
+  {
+   "id": "cloud",
+   "title": "Cloud models",
+   "on": false
+  },
+  {
+   "id": "mail",
+   "title": "Mail",
+   "on": false
+  },
+  {
+   "id": "whatsapp",
+   "title": "WhatsApp",
+   "on": false
+  },
+  {
+   "id": "mcp",
+   "title": "MCP servers",
+   "on": false
+  },
+  {
+   "id": "routines",
+   "title": "Reminders and briefs",
+   "on": false
+  }
+ ],
+ "voice": {
+  "stt": "whisper",
+  "tts": "apple"
+ },
+ "tailscale": {
+  "installed": true,
+  "running": true,
+  "state": "connected",
+  "online": true,
+  "ips": [
+   "100.64.0.5"
+  ],
+  "dns_name": "mac.tail1.ts.net",
+  "tailnet": "me@example",
+  "detail": "Connected to your tailnet."
+ },
+ "time": 0
+}

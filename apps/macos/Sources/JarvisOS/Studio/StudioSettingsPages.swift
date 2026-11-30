@@ -264,7 +264,7 @@ struct SubscriptionsSettingsPage: View {
     @State private var studio: StudioSettings?
     var body: some View {
         SettingsPageScaffold(.subscriptions) {
-            SettingsGroup(footer: "ArjunOS starts the Claude Code or Codex program you already signed in to, so your existing subscription is used. It never reads or copies their login. Their own tools are switched off; answers come from Anthropic or OpenAI, like any hosted model.") {
+            SettingsGroup(footer: "\(AppName.current) starts the Claude Code or Codex program you already signed in to, so your existing subscription is used. It never reads or copies their login. Their own tools are switched off; answers come from Anthropic or OpenAI, like any hosted model.") {
                 ForEach(subs?.clis ?? []) { c in
                     SettingToggleRow(title: c.label, subtitle: c.detail,
                                      isOn: Binding(get: { c.enabled ?? false }, set: { v in Task {

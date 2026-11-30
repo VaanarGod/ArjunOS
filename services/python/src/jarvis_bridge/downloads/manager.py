@@ -148,7 +148,13 @@ class DownloadManager:
             m = await self.ollama_models()
             return it.model in m or it.model.removesuffix(":latest") in m
         p = self.path_of(it)
-        return p.is_file() if it.kind == "file" else (p.is_dir() and (p / ".complete").is_file())          # archive and files: marked complete
+        if it.kind == "file": return p.is_file()
+        if not (p.is_dir() and (p / ".complete").is_file()): return False                                 # archive and files: marked complete
+        if it.kind == "archive" and it.url:                                                                # an archive from an older pin is out of date
+            try: was = json.loads((p / ".complete").read_text()).get("url")
+            except (OSError, ValueError): was = None
+            if was and was != it.url: return False
+        return True
 
     async def view(self) -> dict:
         items = []

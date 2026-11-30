@@ -36,7 +36,7 @@ struct DarkRootView: View {
             VStack(spacing: 0) {
                 GeometryReader { geo in
                     let showInspector = ui.inspectorOpen && model.selection == .chat
-                        && geo.size.width - (browser.isOpen ? browserWidth(geo.size.width) : 0) >= minMain + Self.inspectorWidth
+                        && geo.size.width - (browser.isOpen || model.doc.isOpen ? browserWidth(geo.size.width) : 0) >= minMain + Self.inspectorWidth
                     HStack(spacing: 0) {
                         VStack(spacing: 0) {
                             if case .failed(let msg) = model.bridgeState { BridgeFailureBanner(message: msg).padding(.top, 12) }
@@ -45,11 +45,19 @@ struct DarkRootView: View {
                         }
                         .frame(minWidth: minMain, maxWidth: .infinity)
                         .overlay(alignment: .topTrailing) {               // the chat has the toggle in its title bar; other screens get it here
-                            if model.selection != .chat && !browser.isOpen { DarkBrowserButton().padding(.top, 10).padding(.trailing, 16).transition(.opacity) }
+                            if model.selection != .chat && !browser.isOpen {
+                                HStack(spacing: 6) { DarkDocButton(); DarkBrowserButton() }.padding(.top, 10).padding(.trailing, 16).transition(.opacity)
+                            }
                         }
                         if browser.isOpen {
                             SplitHandle(totalWidth: geo.size.width + Self.sidebarWidth)
                             BrowserPane()
+                                .frame(width: browserWidth(geo.size.width))
+                                .padding(.trailing, 8).padding(.vertical, 8)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        } else if model.doc.isOpen {
+                            SplitHandle(totalWidth: geo.size.width + Self.sidebarWidth)
+                            DocPane()
                                 .frame(width: browserWidth(geo.size.width))
                                 .padding(.trailing, 8).padding(.vertical, 8)
                                 .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -63,6 +71,7 @@ struct DarkRootView: View {
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
                     .animation(Theme.gentle, value: browser.isOpen)
+                    .animation(Theme.gentle, value: model.doc.isOpen)
                     .animation(Theme.smooth, value: showInspector)
                     .onChange(of: showInspector, initial: true) { _, v in ui.inspectorShown = v }
                 }
@@ -76,10 +85,11 @@ struct DarkRootView: View {
         .tint(DarkPalette.accent)
         .environment(\.flatDesign, true)
         .environment(ui)
-        .overlay { if ui.paletteOpen { CommandPalette().transition(.opacity) } }
+        .overlay { if ui.paletteOpen { CommandPalette().environment(ui).transition(.opacity) } }
         .animation(.easeOut(duration: 0.15), value: ui.paletteOpen)
         .background { shortcuts }
-        .overlay { if model.needsWelcome { WelcomeOverlay().transition(.opacity) } }
+        .overlay { if model.needsWelcome && !model.showSetupWizard { WelcomeOverlay().transition(.opacity) } }
+        .overlay { if model.showSetupWizard { SetupWizardOverlay().transition(.opacity) } }
         .sheet(item: Binding(get: { model.downloads.consentItem }, set: { if $0 == nil { model.downloads.decline() } })) { item in
             DownloadConsentSheet(item: item)
         }

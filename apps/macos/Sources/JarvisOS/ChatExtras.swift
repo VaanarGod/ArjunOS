@@ -38,6 +38,12 @@ struct ActivityChip: View {
                     Button("Reveal") { model.revealFile(activity) }.buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent).help("Show in Finder")
                     Button("Open") { model.openFile(activity) }.buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent).help("Open with your default app")
                 }
+                if (activity.kind == "calendar" || activity.kind == "apple_notes"), activity.status == "done" {
+                    Button("Open") {
+                        let id = activity.kind == "calendar" ? "com.apple.iCal" : "com.apple.Notes"
+                        if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { NSWorkspace.shared.openApplication(at: u, configuration: .init()) }
+                    }.buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent).help(activity.kind == "calendar" ? "Open Calendar" : "Open Notes")
+                }
                 if activity.kind == "vault_saved", let p = activity.path {
                     Button("Open") { model.openVaultNote(p) }.buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent).help("Open this note in Obsidian")
                 }
@@ -115,6 +121,8 @@ struct ActivityChip: View {
             case "memory_used": Image(systemName: "brain").foregroundStyle(Color.purple)
             case "vault_used": Image(systemName: "books.vertical").foregroundStyle(Color.teal)
             case "vault_saved": Image(systemName: "square.and.pencil").foregroundStyle(Color.teal)
+            case "calendar": Image(systemName: "calendar.badge.plus").foregroundStyle(Color.red)
+            case "apple_notes": Image(systemName: "note.text").foregroundStyle(Color.yellow)
             case "files": Image(systemName: "doc.text.magnifyingglass").foregroundStyle(Color.mint)
             case "notice": Image(systemName: "info.circle").foregroundStyle(.secondary)
             default: Image(systemName: "wrench.and.screwdriver").foregroundStyle(Theme.accent)

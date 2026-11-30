@@ -12,11 +12,13 @@ class BridgeSettings:
     web_search_mode: str = "auto"           # off | keyword (explicit 'search ...' only) | auto (also time-sensitive questions)
     web_search_consented: bool = False      # one-time consent: search QUERIES (not chats) go to DuckDuckGo
     web_search_max_results: int = 5
+    youtube_consented: bool = False         # one-time consent: a pasted YouTube link fetches that video's captions from youtube.com
     memory_auto_inject: bool = True         # surface relevant saved memories to the model
     attachment_context_chars: int = 12000   # max characters of attached-file text given to the model per answer
     browser_enabled: bool = True            # the built-in browser's page can be given to the assistant as context
     page_context_chars: int = 16000         # max characters of the open page given to the model per answer
     read_paths: bool = True                 # files and folders the user names by path in a message are read and given to the model (any file type)
+    apple_apps_enabled: bool = True         # the assistant may add events to Calendar and create, add to and read Apple Notes (macOS asks once per app)
     files_enabled: bool = True              # "create a markdown file": write files into the workspace without a prompt (no overwrite, safe types)
     shell_enabled: bool = True              # master switch for the sandboxed terminal (each command still needs approval)
     obsidian_enabled: bool = False          # use an Obsidian vault as a knowledge base and as storage for memories
@@ -72,13 +74,21 @@ class BridgeSettings:
     embedding_model: str = ""               # "endpoint|model" to use; "" = pick the best installed embedding model automatically
     context_max_tokens: int = 8192          # most context window asked of a local model per chat (bigger = reads more, uses more memory); never more than the model has
     voice_stt: str = "auto"                 # auto | whisper | parakeet | apple: the speech-to-text engine for push-to-talk
-    voice_tts: str = "auto"                 # auto | piper | apple: the voice for spoken replies
+    voice_whisper_model: str = "base.en"    # which Whisper size whisper.cpp uses (ids in downloads/catalog.py WHISPER_GGML)
+    voice_tts: str = "auto"                 # auto | kokoro | piper | apple: the voice for spoken replies
+    assistant_name: str = "ArjunOS"        # what the assistant calls itself (chosen in setup / Settings → General)
+    voice_kokoro_voice: str = "af_heart"    # the Kokoro voice used for spoken replies (ids in voice/kokoro.py)
+    voice_kokoro_list: list = field(default_factory=list)   # the Kokoro voices the user ticked for their menus ([] = the recommended ones)
     voice_speak_replies: bool = False       # read every answer aloud
     ocr_mode: str = "auto"                  # auto | off: read scanned PDF pages (no selectable text) with a vision model on this Mac
     ocr_model: str = ""                     # "endpoint|model" of the vision model; "" = the smallest installed one
     ocr_max_pages: int = 20                 # most scanned pages read from one file (each page is one model call)
 
     def validate(self) -> "BridgeSettings":
+        name = " ".join(str(self.assistant_name or "").split())
+        if not name or len(name) > 40 or any(ord(ch) < 32 for ch in name) or any(ch in name for ch in "{}<>"):
+            raise ValueError("assistant_name must be 1 to 40 characters, without { } < >")
+        self.assistant_name = name
         if self.web_search_mode not in WEB_MODES:
             raise ValueError(f"web_search_mode must be one of {WEB_MODES}")
         if not (1 <= int(self.web_search_max_results) <= 10):
@@ -91,9 +101,11 @@ class BridgeSettings:
         self.page_context_chars = int(self.page_context_chars)
         self.web_search_max_results = int(self.web_search_max_results)
         self.web_search_consented = bool(self.web_search_consented)
+        self.youtube_consented = bool(self.youtube_consented)
         self.memory_auto_inject = bool(self.memory_auto_inject)
         self.shell_enabled = bool(self.shell_enabled)
         self.files_enabled = bool(self.files_enabled)
+        self.apple_apps_enabled = bool(self.apple_apps_enabled)
         self.read_paths = bool(self.read_paths)
         self.browser_enabled = bool(self.browser_enabled)
         self.obsidian_enabled = bool(self.obsidian_enabled)
@@ -158,7 +170,14 @@ class BridgeSettings:
         if not (2048 <= int(self.context_max_tokens) <= 262_144): raise ValueError("context_max_tokens must be between 2048 and 262144")
         self.context_max_tokens = int(self.context_max_tokens)
         if self.voice_stt not in ("auto", "whisper", "parakeet", "apple"): raise ValueError("voice_stt must be auto, whisper, parakeet or apple")
-        if self.voice_tts not in ("auto", "piper", "apple"): raise ValueError("voice_tts must be auto, piper or apple")
+        if self.voice_tts not in ("auto", "kokoro", "piper", "apple"): raise ValueError("voice_tts must be auto, kokoro, piper or apple")
+        from .voice.kokoro import VOICE_IDS
+        if self.voice_kokoro_voice not in VOICE_IDS: raise ValueError("voice_kokoro_voice must be one of the Kokoro voices")
+        if not isinstance(self.voice_kokoro_list, list) or any(v not in VOICE_IDS for v in self.voice_kokoro_list):
+            raise ValueError("voice_kokoro_list must list Kokoro voices")
+        self.voice_kokoro_list = list(dict.fromkeys(self.voice_kokoro_list))
+        if self.voice_whisper_model not in ("base.en", "small.en", "medium.en", "large-v3-turbo", "large-v3"):
+            raise ValueError("voice_whisper_model must be base.en, small.en, medium.en, large-v3-turbo or large-v3")
         self.voice_speak_replies = bool(self.voice_speak_replies)
         if self.ocr_mode not in ("off", "auto"): raise ValueError("ocr_mode must be off or auto")
         om = str(self.ocr_model or "").strip()

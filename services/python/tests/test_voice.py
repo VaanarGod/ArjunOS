@@ -3,7 +3,8 @@ import json, os, stat, struct, sys, textwrap
 from pathlib import Path
 from types import SimpleNamespace
 import pytest
-from jarvis_bridge.voice.engines import VoiceEngines, VoiceError, _sherpa_text, _plain
+from jarvis_bridge.voice.engines import VoiceEngines, VoiceError, WHISPER_SIZES, _sherpa_text, _plain
+from jarvis_bridge.settings import BridgeSettings
 from jarvis_bridge.downloads.catalog import CATALOG
 from jarvis_bridge.downloads.manager import is_pinned_hop
 
@@ -25,9 +26,9 @@ def settings(**kw):
     return SimpleNamespace(value=SimpleNamespace(**base))
 
 
-def install_sherpa(models: Path, *, stt=True, tts=True):
-    root = models / "tools/sherpa-onnx"; (root / "sherpa-onnx-v2.0.3-osx-arm64-shared/lib").mkdir(parents=True)
-    if stt: fake_program(root / "sherpa-onnx-v2.0.3-osx-arm64-shared/bin/sherpa-onnx-offline", """
+def install_sherpa(models: Path, *, stt=True, tts=True, release="sherpa-onnx-v1.13.8-osx-arm64-shared"):
+    root = models / "tools/sherpa-onnx"; (root / f"{release}/lib").mkdir(parents=True)
+    if stt: fake_program(root / f"{release}/bin/sherpa-onnx-offline", """
         args = sys.argv[1:]
         assert any(a.startswith("--tokens=") for a in args) and args[-1].endswith(".wav"), args
         open(os.environ.get("HOME") + "/../argv.json" if False else "/dev/null", "w")
@@ -35,7 +36,7 @@ def install_sherpa(models: Path, *, stt=True, tts=True):
         kind = "parakeet" if any(a == "--model-type=nemo_transducer" for a in args) else "whisper"
         print(json.dumps({"lang": "", "text": f" hello from {kind}", "timestamps": []}))
     """)
-    if tts: fake_program(root / "sherpa-onnx-v2.0.3-osx-arm64-shared/bin/sherpa-onnx-offline-tts", """
+    if tts: fake_program(root / f"{release}/bin/sherpa-onnx-offline-tts", """
         out = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--output-filename=")][0]
         open(out, "wb").write(b"RIFF....WAVE" + sys.argv[-1].encode())
     """)
@@ -54,6 +55,14 @@ def install_models(models: Path, *, whisper=True, parakeet=True, piper=True):
     if piper:
         v = models / "tts/piper-libritts_r-medium/vits-piper-en_US-libritts_r-medium"; (v / "espeak-ng-data").mkdir(parents=True)
         (v / "en_US-libritts_r-medium.onnx").write_text("x"); (v / "tokens.txt").write_text("x"); (v.parent / ".complete").write_text("{}")
+
+
+def test_sherpa_2_cannot_run_piper_so_apple_speaks_and_the_runtime_is_offered_again(tmp_path):
+    install_sherpa(tmp_path, release="sherpa-onnx-v2.0.3-osx-arm64-shared"); install_models(tmp_path)
+    s = VoiceEngines(tmp_path, settings(), which=lambda n: None, search_dirs=()).status()
+    piper = next(e for e in s["tts"]["engines"] if e["id"] == "piper")
+    assert s["tts"]["active"] == "apple" and not piper["ready"] and piper["offer"] == ["tool.sherpa-onnx"]
+    assert s["stt"]["active"] == "whisper"                                   # speech input still runs on 2.x
 
 
 def test_nothing_installed_means_apple_and_offers_downloads(tmp_path):
@@ -100,6 +109,25 @@ def test_whisper_cpp_is_used_when_the_user_has_it(tmp_path):
     assert next(e for e in s["stt"]["engines"] if e["id"] == "whisper")["offer"] == ["stt.whisper-ggml-base.en"]     # just the model
 
 
+def test_whisper_size_is_chosen_with_fallback_and_language(tmp_path):
+    exe = tmp_path / "bin/whisper-cli"
+    fake_program(exe, """
+        a = sys.argv[1:]
+        print(a[1].rsplit("/", 1)[-1] + " " + a[a.index("-l") + 1])
+    """)
+    (tmp_path / "stt").mkdir(); (tmp_path / "stt/ggml-base.en.bin").write_bytes(b"g")
+    mk = lambda **kw: VoiceEngines(tmp_path, settings(**kw), which=lambda n: str(exe) if n == "whisper-cli" else None, search_dirs=(), ggml_dirs=())
+    s = mk(voice_whisper_model="large-v3-turbo").status()["stt"]
+    assert s["whisper_model"] == "large-v3-turbo" and s["whisper_model_in_use"] == "base.en"          # not downloaded yet: base is used
+    assert [m["id"] for m in s["whisper_models"] if m["installed"]] == ["base.en"]
+    assert mk(voice_whisper_model="large-v3-turbo").transcribe(wav())["text"] == "ggml-base.en.bin en"
+    (tmp_path / "stt/ggml-large-v3-turbo.bin").write_bytes(b"g")
+    assert mk(voice_whisper_model="large-v3-turbo").transcribe(wav())["text"] == "ggml-large-v3-turbo.bin auto"
+    other = VoiceEngines(tmp_path / "none", settings(voice_whisper_model="medium.en"), which=lambda n: str(exe) if n == "whisper-cli" else None, search_dirs=(), ggml_dirs=())
+    assert next(e for e in other.status()["stt"]["engines"] if e["id"] == "whisper")["offer"] == ["stt.whisper-ggml-medium.en"]
+    with pytest.raises(ValueError): BridgeSettings(voice_whisper_model="huge").validate()
+
+
 def test_bad_audio_and_failures_are_clear(tmp_path):
     install_sherpa(tmp_path); install_models(tmp_path)
     ve = VoiceEngines(tmp_path, settings(), which=lambda n: None, search_dirs=())
@@ -119,7 +147,7 @@ def test_output_parsing_and_speech_text():
 
 def test_voice_catalog_is_pinned_licensed_and_checked():
     items = {i.id: i for i in CATALOG if i.purpose.startswith("speech")}
-    assert set(items) == {"tool.sherpa-onnx", "stt.whisper-base.en", "stt.whisper-ggml-base.en", "stt.parakeet-tdt-0.6b-v2", "tts.piper-libritts_r-medium"}
+    assert set(items) == {"tool.sherpa-onnx", "stt.whisper-base.en", "stt.parakeet-tdt-0.6b-v2", "tts.piper-libritts_r-medium", "tts.kokoro-multi-lang-v1_0"} | {f"stt.whisper-ggml-{w}" for w in WHISPER_SIZES}
     for i in items.values():
         assert i.license and i.size > 0
         urls = [f[0] for f in i.files] if i.kind == "files" else [i.url]
@@ -159,4 +187,6 @@ async def test_api(tmp_path):
         r = await c.post("/v1/voice/speak", json={"text": "Hi there"}); assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
         assert (await c.put("/v1/settings", json={"voice_stt": "parakeet", "voice_speak_replies": True})).json()["voice_speak_replies"] is True
         assert (await c.put("/v1/settings", json={"voice_stt": "siri"})).status_code == 422
+        assert (await c.put("/v1/settings", json={"voice_whisper_model": "medium.en"})).json()["voice_whisper_model"] == "medium.en"
+        assert (await c.put("/v1/settings", json={"voice_whisper_model": "huge"})).status_code == 422
         assert "hello from" not in json.dumps((await c.get("/v1/audit")).json())                      # the words never reach the audit log

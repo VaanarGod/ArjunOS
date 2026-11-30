@@ -1,4 +1,6 @@
 {
+  "apple_apps_enabled": true,
+  "assistant_name": "ArjunOS",
   "attachment_context_chars": 12000,
   "browser_enabled": true,
   "computer_approval": "risky",
@@ -62,11 +64,15 @@
   "read_paths": true,
   "semantic_search": "off",
   "shell_enabled": true,
+  "voice_kokoro_list": [],
+  "voice_kokoro_voice": "af_heart",
   "voice_speak_replies": false,
   "voice_stt": "auto",
   "voice_tts": "auto",
+  "voice_whisper_model": "base.en",
   "web_search_active": true,
   "web_search_consented": true,
   "web_search_max_results": 5,
-  "web_search_mode": "auto"
+  "web_search_mode": "auto",
+  "youtube_consented": false
 }

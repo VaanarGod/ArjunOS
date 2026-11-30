@@ -1,0 +1,6 @@
+{
+ "id": "down",
+ "command": "/usr/local/bin/tailscale down",
+ "needs_approval": true,
+ "approval_id": "appr_0000000000000000"
+}

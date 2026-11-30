@@ -19,11 +19,11 @@ struct UserBubble: View {
         HStack(alignment: .bottom, spacing: 6) {
             Spacer(minLength: 80)
             if editing { editor } else {
-                if hovering && !model.isStreaming {
+                if !model.isStreaming {
                     Button { text = message.content; editing = true; editorFocused = true } label: {
                         Image(systemName: "pencil").font(.caption).foregroundStyle(.secondary).frame(width: 22, height: 22).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).help("Edit and resend").transition(.opacity)
+                    .buttonStyle(.plain).help("Edit and resend").opacity(hovering ? 1 : 0.5)
                 }
                 Text(message.content).textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 10)
@@ -130,7 +130,9 @@ final class PasteMonitor {
                   e.charactersIgnoringModifiers?.lowercased() == "v",
                   model.selection == .chat, e.window?.firstResponder is NSTextView else { return e }
             switch ClipboardPaste.action() {
-            case .text: return e
+            case .text:
+                if let s = NSPasteboard.general.string(forType: .string), YouTubeLink.isVideoLink(s) { model.addYouTube(s); return nil }   // a bare video link becomes a transcript chip
+                return e
             case .files(let urls): model.addFiles(urls); return nil
             case .image(let d): model.addPastedImage(d); return nil
             }

@@ -2,28 +2,12 @@
 import XCTest
 @testable import JarvisCore
 
-/// Workspace → Compare, Group debate, Personas: JSON copied from the Python bridge, and the bodies the app sends.
+/// Workspace → Compare, Group debate: JSON copied from the Python bridge, and the bodies the app sends.
 final class WorkspaceArenaTests: XCTestCase {
     private func decoder() -> JSONDecoder { let d = JSONDecoder(); d.keyDecodingStrategy = .convertFromSnakeCase; return d }
     private func encoded<T: Encodable>(_ v: T) throws -> [String: Any] {
         let e = JSONEncoder(); e.keyEncodingStrategy = .convertToSnakeCase
         return try XCTUnwrap(JSONSerialization.jsonObject(with: e.encode(v)) as? [String: Any])
-    }
-
-    func testPersonaListDecodes() throws {
-        let json = #"""
-        {"active": null, "personas": [{"id": "code_analyze", "name": "Code Analyze", "character_name": "", "system_prompt": "You are a code analyzer.", "temperature": 0.2, "max_tokens": 8000, "builtin": true, "persona_memory": "", "persona_memory_schema": "general"}], "groups": [{"name": "Panel", "participants": [{"model": "127.0.0.1:11434|qwen3:8b", "persona": "reason", "name": null}], "mode": "round-robin", "rounds": 2}]}
-        """#
-        let l = try decoder().decode(PersonaList.self, from: Data(json.utf8))
-        XCTAssertNil(l.active)
-        XCTAssertEqual(l.personas.first?.id, "code_analyze"); XCTAssertEqual(l.personas.first?.maxTokens, 8000)
-        XCTAssertTrue(l.personas[0].builtin); XCTAssertEqual(l.personas[0].personaMemorySchema, "general")
-        XCTAssertEqual(l.groups.first?.participants.first?.persona, "reason"); XCTAssertEqual(l.groups.first?.rounds, 2)
-    }
-
-    func testClearingActivePersonaSendsExplicitNull() throws {
-        let obj = try encoded(BridgeClient.ActiveBody(id: nil))
-        XCTAssertTrue(obj.keys.contains("id")); XCTAssertTrue(obj["id"] is NSNull)
     }
 
     func testTieVoteSendsExplicitNull() throws {

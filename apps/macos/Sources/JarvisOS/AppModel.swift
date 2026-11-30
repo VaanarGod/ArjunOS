@@ -13,25 +13,26 @@ struct DraftAttachment: Identifiable, Equatable {
     var state: State
     var attachment: Attachment?
     var progress: String? = nil                  // what is happening while it reads ("Reading scanned pages…")
+    var youtubeLink: String? = nil               // a YouTube link waiting for the one-time OK to contact YouTube (shows "Get transcript")
 }
 
 enum NavSection: String, CaseIterable, Identifiable {
     case chat = "New chat", crew = "Crew", agents = "Agents"
     // Workspace tools, each its own sidebar entry (the old single Workspace tab bar is gone)
     case research = "Research", mail = "Mail", calendar = "Calendar", notes = "Notes", documents = "Documents"
-    case compare = "Compare", personas = "Personas", cookbook = "Cookbook"
+    case compare = "Compare", cookbook = "Cookbook"
     case models = "Models", tools = "MCP Servers", memory = "Memory", knowledge = "Knowledge", voice = "Voice", tasks = "Tasks"
     // Settings is its own window (AppModel.openSettings). Coding lives in Crew (Coding mode). System lives in Settings → Diagnostics & system.
     var id: String { rawValue }
 
     /// The Workspace tools, in sidebar order.
-    static let workTools: [NavSection] = [.research, .mail, .calendar, .notes, .documents, .compare, .personas, .cookbook]
+    static let workTools: [NavSection] = [.research, .mail, .calendar, .notes, .documents, .compare, .cookbook]
 
     var symbol: String {
         switch self {
         case .chat: "square.and.pencil"; case .crew: "person.3.sequence"; case .agents: "person.2.crop.square.stack"
         case .research: "doc.text.magnifyingglass"; case .mail: "envelope"; case .calendar: "calendar"; case .notes: "note.text"
-        case .documents: "doc.richtext"; case .compare: "rectangle.split.2x1"; case .personas: "theatermasks"; case .cookbook: "fork.knife"
+        case .documents: "doc.richtext"; case .compare: "rectangle.split.2x1"; case .cookbook: "fork.knife"
         case .models: "cpu"; case .tools: "square.grid.2x2"
         case .memory: "brain"; case .voice: "waveform"; case .knowledge: "books.vertical"; case .tasks: "checklist"
         }
@@ -85,6 +86,20 @@ final class AppModel {
     var profile: UserProfile?                                  // who the user is (Settings → Profile); nil until the bridge answers
     /// True until the user has answered (or skipped) the first-launch "what should I call you?" question.
     var needsWelcome: Bool { profile.map { !$0.onboarded } ?? false }
+    /// The first-run setup popup (permissions + the bridge's Python). Shown on a fresh Mac and from Settings → Diagnostics.
+    var showSetupWizard = false
+    @ObservationIgnored private var setupChecked = false
+    @ObservationIgnored private var _setupWizard: SetupWizardModel?
+    var setupWizard: SetupWizardModel {                        // made on first use only
+        if let w = _setupWizard { return w }
+        let w = SetupWizardModel(app: self); _setupWizard = w; return w
+    }
+    /// Opens the setup popup over the main window (from Settings → Diagnostics or the bridge banner).
+    func openSetupWizard(fromStart: Bool = false) {
+        setupWizard.reopen(atStart: fromStart || !SetupWizardModel.hasFinished)
+        showSetupWizard = true
+        NotificationCenter.default.post(name: .arjunOpenMainWindow, object: nil)
+    }
     /// How the user is named in the app: what they asked to be called, else their full name, else just "You". Never read from macOS.
     var userLabel: String {
         let p = profile
@@ -111,6 +126,7 @@ final class AppModel {
 
     // Integrated browser
     let browser = BrowserModel()
+    let doc = DocModel()                      // the Doc pane beside the chat (Doc/DocModel.swift)
     let computer = ComputerController()                      // operates the built-in browser / the desktop when the bridge asks (computer use)
     var computerMode: String?                                // "browser" | "desktop" while the composer's Computer switch is on
     /// The pane shows the assistant's own private browser while it works in it, otherwise yours.
@@ -164,7 +180,7 @@ final class AppModel {
 
     let supervisor = BridgeSupervisor()
     let store: ConversationStore?
-    private var client: BridgeClient?
+    private(set) var client: BridgeClient?
     var bridge: BridgeClient? { client }              // for the crew and other features that talk to the bridge directly
     let crew = CrewModel()
     let vault = VaultModel()
@@ -351,13 +367,38 @@ final class AppModel {
     func bootstrap() async {
         crew.attach(self)
         vault.attach(self)
+        // First launch (or an interrupted setup): check what is really installed, then show setup or resume it.
+        let pythonExists = FileManager.default.isExecutableFile(atPath: pythonPath)
+        if !setupChecked {
+            setupChecked = true
+            switch SetupLaunch.decide(state: SetupState.load(Self.supportDir), legacyDone: UserDefaults.standard.bool(forKey: SetupWizardModel.doneKey),
+                                      bridgePythonExists: pythonExists, usesSetupPython: pythonPath == BridgeSetup.venvPython(Self.supportDir).path) {
+            case .fresh: setupWizard.reopen(atStart: true); showSetupWizard = true
+            case .resume: _ = setupWizard; showSetupWizard = true           // opens on the saved page
+            case .launch: break
+            }
+            UpdateModel.shared.checkOnLaunchIfDue()                          // only if switched on in Settings → About, at most daily
+            // ArjunOS's own Ollama copy (installed by setup) runs while the app runs, unless another Ollama already does.
+            let managed = OllamaSetup.managedBinary(Self.supportDir).path
+            if FileManager.default.isExecutableFile(atPath: managed) {
+                let dir = Self.supportDir
+                Task.detached { _ = try? await ManagedOllama.shared.ensureRunning(binary: managed, supportDir: dir) }   // discovery picks it up
+            }
+        }
+        // A fresh Mac has no Python for the bridge yet: show setup instead of a "bridge failed" banner.
+        if !pythonExists {
+            if pythonPath == BridgeSetup.venvPython(Self.supportDir).path || !SetupWizardModel.hasFinished {
+                bridgeState = .stopped; showSetupWizard = true; return
+            }
+        }
         await supervisor.start(BridgeLaunchConfig(pythonExecutable: pythonPath,
                                                   stateDirectory: Self.supportDir.appendingPathComponent("state"),
                                                   offline: offlineMode, bundledBridgePath: Self.bundledBridgePath))
         bridgeState = await supervisor.state; client = await supervisor.client
+        if case .failed = bridgeState, !SetupWizardModel.hasFinished { showSetupWizard = true }   // e.g. packages missing
         if client != nil { routines.attach(self); routines.startNotifier() }
         guard client != nil else { return }
-        await rescan(force: true); await refreshAll(); await refreshSettings(); await refreshProfile(); await refreshMemories(); await refreshMCP(); await refreshHealth(); await refreshShell()
+        await rescan(force: true); await refreshAll(); await refreshSettings(); await syncAssistantNameToBridge(); await refreshProfile(); await refreshMemories(); await refreshMCP(); await refreshHealth(); await refreshShell()
         pollTask?.cancel()
         pollTask = Task { [weak self] in                      // auto-connect: keep discovering Ollama + new models, calmly
             var lastScan = Date()
@@ -377,7 +418,7 @@ final class AppModel {
     private var pollTick: TimeInterval { windowIdle ? 30 : 6 }         // calmer while the window is hidden (approvals still arrive within 30 s)          // approvals are checked every tick; they are tiny requests
 
     func restartBridge() async { pollTask?.cancel(); await supervisor.stop(); await bootstrap() }
-    func shutdown() async { streamTask?.cancel(); pollTask?.cancel(); await supervisor.stop() }
+    func shutdown() async { streamTask?.cancel(); pollTask?.cancel(); await supervisor.stop(); await ManagedOllama.shared.stop() }
 
     private func run<T>(_ label: String, quiet: Bool = false, _ op: (BridgeClient) async throws -> T) async -> T? {
         guard let c = client else { if !quiet { lastError = "The local bridge is not running. Open Settings → Diagnostics to restart it." }; return nil }
@@ -444,7 +485,7 @@ final class AppModel {
         }
     }
 
-    private func updateDraft(_ id: UUID, _ change: (inout DraftAttachment) -> Void) {
+    func updateDraft(_ id: UUID, _ change: (inout DraftAttachment) -> Void) {
         if let i = drafts.firstIndex(where: { $0.id == id }) { change(&drafts[i]) }
     }
 
@@ -622,13 +663,20 @@ final class AppModel {
         streamError = nil
         doneUnread = false; doneClearTask?.cancel()
         current.endpoint = parts[0]; current.model = parts[1]
-        let history = current.messages
+        var history = current.messages
+        let withDoc = computerMode == nil && doc.wantsContext                    // the open document goes with the message; the chat still shows your own words
+        if withDoc, let i = history.indices.last, history[i].role == "user" {
+            history[i].content = DocEdits.prompt(title: doc.title, text: doc.textView?.string ?? doc.text, request: history[i].content)
+            doc.beginReply()
+        }
+        docReplyActive = withDoc
         current.messages.append(ChatMessage(role: "assistant", content: "", model: parts[1]))
         isStreaming = true
         streamWorking = current; streamDirty = false
         startThinkingTicker(); startWatchdog(); startFlushTicker(); modelThinking = false
         streamTask = Task { [weak self] in
             guard let self else { return }
+            var firstTextAt: Date?, lastTextAt: Date?, textChars = 0, completionTokens: Int?
             do {
                 var page: PagePayload? = nil
                 if self.computerMode == nil, self.browser.wantsContext {          // read the live page now, so the answer reflects what is open at this moment
@@ -640,9 +688,12 @@ final class AppModel {
                 let stream = try await client.chatStream(endpoint: parts[0], model: parts[1], messages: history, page: page, computerMode: self.computerMode)
                 for try await ev in stream {
                     self.lastEventAt = Date()
+                    if let d = ev.delta, !d.isEmpty { let now = Date(); if firstTextAt == nil { firstTextAt = now }; lastTextAt = now; textChars += d.count }
+                    if let n = ev.completionTokens { completionTokens = n }
                     if let req = ev.computerRequest { Task { await self.computer.handle(req) }; continue }      // the bridge wants the screen read, or one step done
                     let last = self.streamWorking.messages.count - 1
                     let outcome = ChatReducer.apply(ev, to: &self.streamWorking.messages[last])       // in place: no copy of the growing text per token
+                    if withDoc, !(ev.delta ?? "").isEmpty { self.doc.stream(self.streamWorking.messages[last].content) }   // edits land in the document as they arrive
                     if outcome == .thinking { self.modelThinking = true } else if !(ev.ping ?? false) && !(ev.delta ?? "").isEmpty { self.modelThinking = false }
                     if !(ev.ping ?? false) { self.streamDirty = true }
                     switch outcome {
@@ -654,6 +705,17 @@ final class AppModel {
                     if case .failed = outcome { break }
                 }
             } catch { if self.streamError == nil && !Task.isCancelled { self.streamError = error.localizedDescription } }   // a Stop or watchdog cancel is not a new error
+            if withDoc, let i = self.streamWorking.messages.indices.last, self.streamWorking.messages[i].role == "assistant" {
+                let note = self.doc.finishReply()
+                var c = DocEdits.stripBlocks(self.streamWorking.messages[i].content)
+                if let note { c += (c.isEmpty ? "" : "\n\n") + "_" + note + "_" }
+                self.streamWorking.messages[i].content = c
+            }
+            self.docReplyActive = false
+            if let i = self.streamWorking.messages.indices.last, self.streamWorking.messages[i].role == "assistant",
+               let (tps, est) = ChatMessage.speed(tokens: completionTokens, characters: textChars, first: firstTextAt, last: lastTextAt) {
+                self.streamWorking.messages[i].tokensPerSecond = tps; self.streamWorking.messages[i].speedEstimated = est
+            }
             // no empty bubbles, but keep one that shows what happened (a command or file chip) so a quiet model never erases it
             if let last = self.streamWorking.messages.last, last.content.isEmpty, (last.activity ?? []).isEmpty { self.streamWorking.messages.removeLast() }
             if self.streamError != nil, let last = self.streamWorking.messages.last, last.role == "assistant", last.content.isEmpty, !(last.activity ?? []).isEmpty {
@@ -666,8 +728,14 @@ final class AppModel {
     /// Copies the reply being built into the UI, if the user is still looking at that chat.
     private func flushStream() {
         streamDirty = false
-        if current.id == streamWorking.id { current = streamWorking }
+        if current.id == streamWorking.id {
+            current = streamWorking
+            if docReplyActive, let i = current.messages.indices.last, current.messages[i].content.contains(DocEdits.searchMarker) {
+                current.messages[i].content = DocEdits.stripBlocks(current.messages[i].content)    // the chat shows what was said; the edits show in the document
+            }
+        }
     }
+    private var docReplyActive = false
     private func startFlushTicker() {
         flushTask?.cancel()
         flushTask = Task { [weak self] in

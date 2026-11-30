@@ -26,7 +26,7 @@ struct CodingScreen: View {
             if let error { SettingStatus(text: error, kind: .bad).padding(.horizontal, 28) }
             if panes.isEmpty {
                 ContentUnavailableView { Label("No coding panes", systemImage: "rectangle.split.2x1") } description: {
-                    Text("Open a pane, pick a project folder and an agent. Installed: " + ((agents?.agents.filter(\.installed).map(\.label).joined(separator: ", ")).flatMap { $0.isEmpty ? nil : $0 } ?? "the built-in ArjunOS agent"))
+                    Text("Open a pane, pick a project folder and an agent. Installed: " + ((agents?.agents.filter(\.installed).map(\.label).joined(separator: ", ")).flatMap { $0.isEmpty ? nil : $0 } ?? "the built-in \(AppName.current) agent"))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

@@ -6,6 +6,7 @@ import { DOWNLOAD_URL, REPO_URL } from '../data/content'
 
 const links = [
   { to: '/', label: 'Home' },
+  { to: '/whats-new', label: "What's new" },
   { to: '/features', label: 'Features' },
   { to: '/product', label: 'Product' },
   { to: '/ecosystem', label: 'Ecosystem' },
@@ -55,7 +56,7 @@ export default function Navbar({ onSearchClick }: { onSearchClick: () => void })
               key={link.to}
               to={link.to}
               className={({ isActive }) =>
-                `relative rounded-lg px-3 py-2 text-sm font-medium transition-colors ${isActive ? 'text-white' : 'text-gray-400 hover:text-white'}`
+                `relative whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors ${isActive ? 'text-white' : 'text-gray-400 hover:text-white'}`
               }
             >
               {({ isActive }) => (

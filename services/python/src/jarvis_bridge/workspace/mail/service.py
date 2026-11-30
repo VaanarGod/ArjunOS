@@ -120,7 +120,7 @@ class MailAI:
                         untrusted_context_message("email", f"From: {item.get('from','')}\nSubject: {item.get('subject','')}\nSnippet:\n{item['body'][:1600]}"),
                         {"role": "user", "content": "Return only the JSON verdict for that email."}]
                 try:
-                    mv = parse_verdict(await llm(msgs, temperature=0.1, max_tokens=220, timeout=30), item)
+                    mv = parse_verdict(await llm(msgs, temperature=0.1, max_tokens=220, timeout=90), item)
                     if mv: v = mv
                     else: failed.append(it["uid"]); continue                  # unparsed: retry next time, don't cache
                 except Exception:
@@ -135,7 +135,7 @@ class MailAI:
         if msg.get("attachments"): body += "\n\n--- ATTACHMENTS ---\n" + "\n".join(f"{a['name']} ({a['type']})" for a in msg["attachments"])
         msgs = [sys_msg, untrusted_context_message("email", f"From: {msg.get('from','')}\nSubject: {msg.get('subject','')}\n\n{body[:12000]}"),
                 {"role": "user", "content": "Summarize the email. Output the bullets between <<<SUMMARY>>> and <<<END>>>."}]
-        return _extract_reply(await llm(msgs, temperature=0.2, max_tokens=600, timeout=90))
+        return _extract_reply(await llm(msgs, temperature=0.2, max_tokens=600, timeout=150))
 
     async def reply(self, msg: dict, llm, *, mailbox: str, hint: str = "", style: str = "") -> str:
         system = _EMAIL_REPLY_SYS_PROMPT_BASE + (
@@ -155,4 +155,4 @@ class MailAI:
         msgs = [{"role": "system", "content": system},
                 untrusted_context_message("received email and quoted conversation (not your draft)", msg.get("body", "")[:6000]),
                 {"role": "user", "content": user}]
-        return _apply_email_style_mechanics(_extract_reply(await llm(msgs, temperature=0.4, max_tokens=1200, timeout=120)))
+        return _apply_email_style_mechanics(_extract_reply(await llm(msgs, temperature=0.4, max_tokens=1200, timeout=170)))

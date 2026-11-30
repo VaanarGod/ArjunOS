@@ -66,18 +66,18 @@ enum MenuBarIcon {
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         switch state {
         case .asleep:
-            return symbol("moon.zzz.fill", palette: nil, label: "ArjunOS is asleep")
+            return symbol("moon.zzz.fill", palette: nil, label: "\(AppName.current) is asleep")
         case .idle:
-            return symbol("waveform.circle", palette: nil, label: "ArjunOS is ready")
+            return symbol("waveform.circle", palette: nil, label: "\(AppName.current) is ready")
         case .thinking:
             let frames = ["ellipsis.bubble", "ellipsis.bubble.fill", "ellipsis.bubble"]
-            return symbol(frames[reduce ? 1 : frame % frames.count], palette: nil, label: "ArjunOS is thinking")
+            return symbol(frames[reduce ? 1 : frame % frames.count], palette: nil, label: "\(AppName.current) is thinking")
         case .needsApproval:
-            return symbol("hand.raised.fill", palette: [.systemOrange], label: "ArjunOS is waiting for your approval")
+            return symbol("hand.raised.fill", palette: [.systemOrange], label: "\(AppName.current) is waiting for your approval")
         case .done:
-            return symbol("checkmark.circle.fill", palette: [.white, .systemGreen], label: "ArjunOS is done", pointSize: 13)
+            return symbol("checkmark.circle.fill", palette: [.white, .systemGreen], label: "\(AppName.current) is done", pointSize: 13)
         case .error:
-            return symbol("exclamationmark.triangle.fill", palette: [.white, .systemRed], label: "ArjunOS needs attention")
+            return symbol("exclamationmark.triangle.fill", palette: [.white, .systemRed], label: "\(AppName.current) needs attention")
         }
     }
 

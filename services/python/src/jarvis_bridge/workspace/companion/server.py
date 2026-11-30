@@ -17,6 +17,7 @@ from .pairing import TokenStore, valid_client_host
 
 PAGE = Path(__file__).with_name("web.html")
 MAX_BODY = 512 * 1024
+MAX_AUDIO = 8 * 1024 * 1024                     # push-to-talk recordings (16 kHz mono WAV: about four minutes)
 FAIL_WINDOW, FAIL_LIMIT = 300, 10
 
 
@@ -28,6 +29,16 @@ class Msg(BaseModel):
 class ChatIn(BaseModel):
     model: str = Field(pattern=r"^[^|]{1,200}\|[^|]{1,300}$")
     messages: list[Msg] = Field(min_length=1, max_length=80)
+    agent: str | None = Field(default=None, max_length=80)      # an agent's instructions only; phones never get tools
+
+
+class SpeakIn(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
+
+
+def _safe(fn, default=None):
+    try: return fn()
+    except Exception: return default
 
 
 def _host_of(request: Request) -> str:
@@ -46,7 +57,8 @@ def create_companion_app(ws, tokens: TokenStore) -> FastAPI:
         origin = request.headers.get("origin")
         if origin and origin != f"http://{request.headers.get('host')}": return JSONResponse({"error": "cross-origin"}, 403)
         try:
-            if int(request.headers.get("content-length", "0")) > MAX_BODY: return JSONResponse({"error": "too large"}, 413)
+            limit = MAX_AUDIO if request.url.path == "/api/companion/voice/transcribe" else MAX_BODY
+            if int(request.headers.get("content-length", "0")) > limit: return JSONResponse({"error": "too large"}, 413)
         except ValueError: return JSONResponse({"error": "bad length"}, 400)
         if request.url.path == "/" or request.url.path == "/manifest.json":
             return await call_next(request)                                                         # the page itself holds no data
@@ -98,6 +110,81 @@ def create_companion_app(ws, tokens: TokenStore) -> FastAPI:
     @app.get("/api/companion/models")
     async def models(): return {"models": await usable_models()}
 
+    # ---- dashboard: what the Mac is doing (names and states only; never chat text, mail or files) ----
+    def sharing() -> bool: return bool(getattr(ws, "companion", None) and ws.companion.share_activity)
+
+    @app.get("/api/companion/status")
+    async def status(request: Request):
+        svc = ws.svc
+        from ... import __version__
+        voice = await asyncio.to_thread(lambda: _safe(svc.voice.status, {}))
+        ts = getattr(ws, "tailscale", None)
+        tsst = await ts.status() if ts else {}
+        studio = getattr(svc, "studio", None)
+        services = [
+            {"id": "models", "title": "Local models", "on": bool(_safe(lambda: [e for e in svc.scanner.endpoints() if e.usable], []))},
+            {"id": "cloud", "title": "Cloud models", "on": (not ws.offline) and bool(_safe(lambda: list(ws.cloud.usable_keys()), []))},
+            {"id": "mail", "title": "Mail", "on": bool(_safe(lambda: ws.mail.configured, False))},
+            {"id": "whatsapp", "title": "WhatsApp", "on": bool(_safe(lambda: studio._whatsapp_wanted(), False)) if studio else False},
+            {"id": "mcp", "title": "MCP servers", "on": bool(_safe(lambda: [x for x in svc.mcp.status() if x.get("alive")], []))},
+            {"id": "routines", "title": "Reminders and briefs", "on": bool(_safe(lambda: not svc.routine_store.paused, False))},
+        ]
+        return {"name": "arjunos", "version": __version__, "device": request.state.device["name"], "mac": _safe(_mac_name, "Mac"),
+                "offline": ws.offline, "share_activity": sharing(), "services": services,
+                "voice": {"stt": (voice.get("stt") or {}).get("active"), "tts": (voice.get("tts") or {}).get("active")},
+                "tailscale": {k: tsst.get(k) for k in ("installed", "running", "state", "online", "ips", "dns_name", "tailnet", "detail")},
+                "time": time.time()}
+
+    @app.get("/api/companion/agents")
+    async def agents():
+        if not sharing(): return {"agents": [], "shared": False}
+        studio = getattr(ws.svc, "studio", None)
+        rows = _safe(lambda: studio.specialists.all(), []) if studio else []
+        return {"shared": True, "agents": [{"id": a.get("id"), "name": a.get("name"), "icon": a.get("icon") or "person.crop.circle",
+                                            "description": a.get("description") or "", "model": a.get("model") or ""} for a in rows if a.get("id")]}
+
+    @app.get("/api/companion/activity")
+    async def activity():
+        if not sharing(): return {"shared": False, "crews": [], "tasks": [], "routines": []}
+        svc = ws.svc
+        crews = [{"id": c.id, "running": c.running, "finished_at": c.finished_at} for c in list(getattr(svc, "crews", {}).values())][-10:]
+        rt = getattr(svc, "runtime", None)
+        tasks = sorted(({"id": t.id, "agent": t.agent_id, "state": t.state.value, "started": t.started, "finished": t.finished,
+                         "model": t.model_used} for t in (list(rt.tasks.values()) if rt else [])), key=lambda t: -(t["started"] or 0))[:20]
+        routines = []
+        for r in _safe(lambda: svc.routine_store.list(), []) or []:
+            d = _safe(r.as_dict, {}) or {}
+            routines.append({"id": d.get("id"), "title": d.get("title") or d.get("name") or d.get("kind"), "kind": d.get("kind"),
+                             "enabled": d.get("enabled", True), "next_run": d.get("next_run") or d.get("next_at")})
+        return {"shared": True, "crews": crews, "tasks": tasks, "routines": routines[:30]}
+
+    # ---- voice: the Mac's own speech programs (Whisper / Kokoro / Piper); the phone falls back to its own when these are missing ----
+    @app.get("/api/companion/voice/status")
+    async def voice_status():
+        st = await asyncio.to_thread(lambda: _safe(ws.svc.voice.status, {}))
+        stt = st.get("stt") or {}; tts = st.get("tts") or {}
+        return {"stt": {"active": stt.get("active"), "mac_ready": stt.get("active") in ("whisper", "parakeet")},
+                "tts": {"active": tts.get("active"), "mac_ready": tts.get("active") in ("kokoro", "piper"),
+                        "voice": tts.get("kokoro_voice") if tts.get("active") == "kokoro" else None}}
+
+    @app.post("/api/companion/voice/transcribe")
+    async def voice_transcribe(request: Request):
+        from ...voice.engines import VoiceError
+        data = await request.body()
+        if len(data) > MAX_AUDIO: raise HTTPException(413, "The recording is too long.")
+        try: out = await asyncio.to_thread(ws.svc.voice.transcribe, data, None)
+        except VoiceError as e: raise HTTPException(e.status, str(e))
+        ws.audit(decision="remote_voice_transcribed", target=request.state.device["id"], detail={"engine": out.get("engine"), "bytes": len(data)})
+        return out
+
+    @app.post("/api/companion/voice/speak")
+    async def voice_speak(b: SpeakIn):
+        from fastapi.responses import Response
+        from ...voice.engines import VoiceError
+        try: wav = await asyncio.to_thread(ws.svc.voice.speak, b.text)
+        except VoiceError as e: raise HTTPException(e.status, str(e))
+        return Response(content=wav, media_type="audio/wav")
+
     @app.post("/api/companion/chat")
     async def chat(c: ChatIn, request: Request):
         key, _, model = c.model.partition("|")
@@ -106,8 +193,13 @@ def create_companion_app(ws, tokens: TokenStore) -> FastAPI:
         except Exception: raise HTTPException(404, "That model isn't available.")
         if not getattr(prov, "local", True) and not is_cloud_key(key): raise HTTPException(409, "That provider isn't allowed from a phone.")
         msgs = [ChatMessage(m.role, m.content) for m in c.messages]
+        if c.agent:
+            studio = getattr(ws.svc, "studio", None)
+            a = _safe(lambda: studio.specialists.get(c.agent)) if studio and sharing() else None
+            if a is None: raise HTTPException(404, "That agent isn't shared with this phone.")
+            if a.get("system_prompt"): msgs.insert(0, ChatMessage("system", a["system_prompt"]))
         stream = lambda mdl, ms, **o: prov.chat_stream(mdl, ms, **o)
-        turn = ws.turn(key, stream, model, msgs)                       # persona, skills and learning, same as the Mac; no tools at all
+        turn = ws.turn(key, stream, model, msgs)                       # skills and learning, same as the Mac; no tools at all
         ws.audit(decision="remote_chat", target=request.state.device["id"])
 
         async def sse() -> AsyncIterator[str]:
@@ -125,6 +217,15 @@ def create_companion_app(ws, tokens: TokenStore) -> FastAPI:
         return StreamingResponse(sse(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
     return app
+
+
+def _mac_name() -> str:
+    import subprocess, socket
+    try:
+        out = subprocess.run(["/usr/sbin/scutil", "--get", "ComputerName"], capture_output=True, text=True, timeout=3).stdout.strip()
+        if out: return out[:80]
+    except Exception: pass
+    return socket.gethostname().split(".")[0][:80]
 
 
 class _QuietServer:

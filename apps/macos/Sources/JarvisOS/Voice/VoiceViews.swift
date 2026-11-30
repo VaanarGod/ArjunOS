@@ -62,16 +62,28 @@ struct PushToTalkButton: View {
 /// The Voice screen: which engines are installed, which one is used, downloads, a quick test, and spoken replies.
 struct VoiceView: View {
     @Environment(AppModel.self) private var model
-    @State private var testText = ""
     var body: some View {
-        let v = model.voice, s = v.status
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Voice").font(.largeTitle.bold())
-                    Text("Hold the mic in the composer to talk. Speech becomes text on this Mac, with Whisper, NVIDIA Parakeet or Apple's on-device recogniser. Answers can be read aloud with a Piper voice or an Apple voice. Nothing is recorded unless you hold the mic, and recordings are deleted right after.")
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(VoiceEngineGroups.intro).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
+                VoiceEngineGroups()
+            }
+            .padding(24).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// The voice settings, shared by the Voice screen and Settings → Voice.
+struct VoiceEngineGroups: View {
+    static let intro = "Hold the mic in the composer to talk. Speech becomes text on this Mac, with Whisper, NVIDIA Parakeet or Apple's on-device recogniser. Answers can be read aloud with a Kokoro or Piper voice, or an Apple voice. Nothing is recorded unless you hold the mic, and recordings are deleted right after."
+    @Environment(AppModel.self) private var model
+    @State private var testText = ""
+    var body: some View {
+        let v = model.voice, s = v.status
+        VStack(alignment: .leading, spacing: 18) {
                 if case .failed(let m) = v.phase { SettingStatus(text: m, kind: .warning) }
                 if !VoiceModel.canUseMic { SettingStatus(text: "This development build has no microphone permission text, so macOS won't let it record. The packaged app can.", kind: .info) }
                 if let s {
@@ -82,12 +94,14 @@ struct VoiceView: View {
                                            selection: Binding(get: { s.stt.setting }, set: { x in Task { await v.setEngines(stt: x) } }), minWidth: 200)
                         }
                         ForEach(s.stt.engines.filter { $0.id != "apple" }) { e in engineRow(e) }
+                        if s.stt.engine("whisper")?.whisperCpp != nil, let sizes = s.stt.whisperModels, !sizes.isEmpty { WhisperSizeRows(side: s.stt, sizes: sizes) }
                     }
-                    SettingsGroup("Spoken replies") {
+                    WhisperInstallsGroup()
+                    SettingsGroup("Spoken replies", footer: "In use now: \(title(s.tts.active, s.tts))\(s.tts.active == "kokoro" ? " (\(kokoroName(s.tts)))" : ""). Your iPhone uses the same voice when it is set to speak with the Mac's voice.") {
                         SettingToggleRow(title: "Read answers aloud", subtitle: "Every finished answer is spoken. Code is skipped.",
                                          isOn: Binding(get: { s.tts.speakReplies ?? false }, set: { x in Task { await v.setEngines(speakReplies: x) } }))
-                        SettingRow("Voice") {
-                            DropdownPicker(options: [SettingOption(value: "auto", title: "Automatic", subtitle: "Piper when installed, else an Apple voice")]
+                        SettingRow("Voice engine") {
+                            DropdownPicker(options: [SettingOption(value: "auto", title: "Automatic", subtitle: "Kokoro, then Piper, else an Apple voice")]
                                            + s.tts.engines.map { SettingOption(value: $0.id, title: $0.title, subtitle: $0.ready ? "Installed" : "Not installed") },
                                            selection: Binding(get: { s.tts.setting }, set: { x in Task { await v.setEngines(tts: x) } }), minWidth: 200)
                         }
@@ -99,6 +113,10 @@ struct VoiceView: View {
                                     .buttonStyle(GlassButtonStyle())
                             }
                         }
+                        if let note = v.speakNote { SettingStatus(text: note, kind: .warning) }
+                    }
+                    if s.tts.engine("kokoro")?.ready == true, let voices = s.tts.kokoroVoices, !voices.isEmpty {
+                        KokoroVoicePicker(chosen: s.tts.kokoroVoice ?? "af_heart", voices: voices)
                     }
                     SettingsGroup("Try speech to text") {
                         SettingRow("Hold the mic and speak", subtitle: v.lastTranscript.map { "“\($0.text)” (\($0.engine), \(String(format: "%.1f", $0.seconds)) s)" }) {
@@ -106,13 +124,15 @@ struct VoiceView: View {
                         }
                     }
                 } else { ProgressView().controlSize(.small) }
-            }
-            .padding(24).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
         }
         .task { v.attach(model); model.downloads.attach(model); await model.downloads.refresh(); await v.refresh() }
     }
 
     private func title(_ id: String, _ side: VoiceSide) -> String { side.engine(id)?.title ?? id }
+    private func kokoroName(_ side: VoiceSide) -> String {
+        let id = side.kokoroVoice ?? "af_heart"
+        return side.kokoroVoices?.first { $0.id == id }?.name ?? id
+    }
 
     @ViewBuilder private func engineRow(_ e: VoiceEngineInfo) -> some View {
         let items = e.offer.compactMap { model.downloads.item($0) }
@@ -122,5 +142,42 @@ struct VoiceView: View {
             else { Button("Download…") { model.voice.offerDownloads(e.offer) }.buttonStyle(GlassButtonStyle()).disabled(model.downloads.overview?.offline == true) }
         }
         ForEach(items.filter { $0.job != nil && !$0.installed }) { it in SettingBlock { DownloadProgressRow(item: it) } }
+    }
+}
+
+/// Picks the Whisper size whisper.cpp uses (base … large v3). A size that isn't downloaded yet shows a Download button;
+/// until it is, the largest-but-installed fallback (base first) keeps working.
+private struct WhisperSizeRows: View {
+    @Environment(AppModel.self) private var model
+    let side: VoiceSide
+    let sizes: [WhisperSizeInfo]
+
+    var body: some View {
+        let chosen = side.whisperModel ?? "base.en"
+        let items = sizes.map { ($0, model.downloads.item($0.download)) }
+        SettingRow("Whisper model", subtitle: side.whisperModelInUse.map { $0 == chosen ? nil : "Using \(label($0)) until \(label(chosen)) is downloaded." } ?? nil) {
+            DropdownPicker(options: items.map { s, it in
+                                SettingOption(value: s.id, title: label(s.id),
+                                              subtitle: (s.installed ? "Installed" : "Not installed") + (it.map { " · \(ByteText.of($0.size))" } ?? "")) },
+                           selection: Binding(get: { chosen }, set: { x in Task { await model.voice.setEngines(whisperModel: x) } }), minWidth: 200)
+        }
+        if let pick = sizes.first(where: { $0.id == chosen }), !pick.installed, let it = model.downloads.item(pick.download) {
+            SettingRow("Download \(label(chosen))", subtitle: "\(ByteText.of(it.size)), \(it.license). \(it.note)") {
+                Button("Download…") { model.voice.offerDownloads([pick.download]) }
+                    .buttonStyle(GlassButtonStyle()).disabled(it.job != nil || model.downloads.overview?.offline == true)
+            }
+            if it.job != nil { SettingBlock { DownloadProgressRow(item: it) } }
+        }
+    }
+
+    private func label(_ id: String) -> String {
+        switch id {
+        case "base.en": "Base (English)"
+        case "small.en": "Small (English)"
+        case "medium.en": "Medium (English)"
+        case "large-v3-turbo": "Large v3 Turbo"
+        case "large-v3": "Large v3"
+        default: id
+        }
     }
 }

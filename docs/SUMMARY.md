@@ -2,6 +2,8 @@
 
 *State as of 30 Oct 2026. Written to be honest about what is verified versus merely written.*
 
+> **Historical snapshot.** Much of section 9 has since been built (voice, routines, knowledge base, setup wizard, Calendar/Notes and YouTube in chat), and the Crew screen was redesigned on 2026-11-29. For the current state read [`implementation-status.md`](implementation-status.md) and the [README](../README.md).
+
 ## 0. Reading this document
 
 Every claim carries one of these labels:

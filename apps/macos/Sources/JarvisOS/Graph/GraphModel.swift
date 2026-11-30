@@ -33,7 +33,7 @@ final class GraphModel {
         var label: String {
             switch self {
             case .all: return "All notes"
-            case .arjunos: return "Made by ArjunOS"
+            case .arjunos: return "Made by \(AppName.current)"
             case .yours: return "Written by you"
             }
         }

@@ -19,6 +19,7 @@ public struct CompanionStatus: Codable, Sendable, Equatable {
     public var error: String?
     public var addresses: [CompanionAddress]
     public var devices: [CompanionDevice]
+    public var shareActivity: Bool?          // paired phones may see agents and activity (off by default)
 }
 
 /// Shown once: the token itself is never stored on the Mac, only its hash.

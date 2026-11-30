@@ -50,3 +50,10 @@ credentials.json
 
 # --- macOS ---
 .DS_Store
+
+# --- local Claude session state ---
+.claude/SESSION_STATE.md
+.claude/settings.local.json
+
+# iPhone app build output (scripts/install-iphone.sh)
+/build/

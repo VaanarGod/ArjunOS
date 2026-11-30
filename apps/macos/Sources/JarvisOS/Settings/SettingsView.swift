@@ -12,9 +12,11 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case privacy, downloads, diagnostics
     case learning                             // Odysseus feature: automatic memory and self-improving skills
     case remoteAccess                         // Odysseus feature: chat from a paired phone
+    case tailscale                            // Tailscale status, start at launch, diagnostics and an approved command panel
     case cloudModels                          // Odysseus feature: hosted models with your own API key
     case systemPrompt, learnedProfile, whatsapp, execution, subscriptions, wakePhrase   // agent studio (Hermes / Dodaios features)
     case about                                // version of the app and the bridge
+    case voice                                // speech engines, Kokoro / Piper voices and the voice picker (Voice/VoiceSettingsPage.swift)
 
     var id: String { rawValue }
 
@@ -27,7 +29,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .systemPrompt: "System prompt"; case .learnedProfile: "Learned profile"; case .whatsapp: "WhatsApp"; case .execution: "Where commands run"
         case .subscriptions: "Subscriptions"; case .wakePhrase: "Wake phrase"
         case .about: "About"
-        case .learning: "Learning"; case .remoteAccess: "Remote access"; case .cloudModels: "Cloud models & subscriptions"; case .privacy: "Privacy"; case .downloads: "Downloads"; case .diagnostics: "Diagnostics & system"
+        case .voice: "Voice"
+        case .learning: "Learning"; case .remoteAccess: "Remote access"; case .tailscale: "Tailscale"; case .cloudModels: "Cloud models & subscriptions"; case .privacy: "Privacy"; case .downloads: "Downloads"; case .diagnostics: "Diagnostics & system"
         }
     }
     var subtitle: String {
@@ -36,28 +39,30 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: "Name your assistant."
         case .floating: "The pet and the mini chat that float above your other windows."
         case .appearance: "Choose how the main window looks. Only the look changes; your chats and settings stay as they are."
-        case .webSearch: "When ArjunOS may look things up online, and how much."
+        case .webSearch: "When \(AppName.current) may look things up online, and how much."
         case .browser: "Let your local model read the page you have open."
         case .computer: "Let your local model operate the browser and your Mac, one checked step at a time."
         case .files: "Create files, and let the model read any file or folder you attach or name."
         case .terminal: "Run a few safe commands, only after you approve each one: on this Mac, in Docker or over SSH."
-        case .memory: "Notes ArjunOS keeps about you, what it learns on its own, and the profile it learned from your chats."
+        case .memory: "Notes \(AppName.current) keeps about you, what it learns on its own, and the profile it learned from your chats."
         case .obsidian: "Connect a vault so the model can search and add notes."
         case .knowledge: "Your Obsidian vault, and which messages, notes and folders your personal knowledge base may read."
         case .knowledgeSources: "Which messages, notes and folders your personal knowledge base may read, and when."
         case .learning: "Remember facts about you automatically and learn skills that get better with use."
-        case .remoteAccess: "Chat with ArjunOS from your phone over home Wi-Fi or Tailscale."
+        case .remoteAccess: "Chat with \(AppName.current) from your phone over home Wi-Fi or Tailscale."
+        case .tailscale: "Reach this Mac from your iPhone anywhere: status, start at launch, diagnostics and setup commands."
         case .cloudModels: "Optional hosted models with your own API key, or your Claude / ChatGPT subscription."
         case .privacy: "Keep everything on this Mac."
-        case .downloads: "Models and tools ArjunOS downloaded for you, with your consent. Delete any of them here."
+        case .downloads: "Models and tools \(AppName.current) downloaded for you, with your consent. Delete any of them here."
         case .diagnostics: "The local bridge, engines, MCP servers, logs, your Python setup and where data lives."
         case .systemPrompt: "The assistant's standing instructions, and the project files that shape every chat."
-        case .learnedProfile: "What ArjunOS has learned about how you like to work. See, correct or remove any of it."
-        case .whatsapp: "Chat with ArjunOS from WhatsApp, with the same memory. Off until you set it up."
+        case .learnedProfile: "What \(AppName.current) has learned about how you like to work. See, correct or remove any of it."
+        case .whatsapp: "Chat with \(AppName.current) from WhatsApp, with the same memory. Off until you set it up."
         case .execution: "This Mac, Docker or SSH, and multi-tool scripts."
         case .subscriptions: "Use your Claude or ChatGPT subscription through the Claude Code or Codex app you already signed in to."
         case .wakePhrase: "Say your own wake phrase, then talk hands-free. On-device only."
         case .about: "Which version of ArjunOS is running."
+        case .voice: "Speech to text, and the voice that reads answers aloud on this Mac and on your iPhone."
         }
     }
     var symbol: String {
@@ -69,7 +74,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .systemPrompt: "text.quote"; case .learnedProfile: "person.text.rectangle"; case .whatsapp: "message.fill"; case .execution: "shippingbox.fill"
         case .subscriptions: "key.horizontal.fill"; case .wakePhrase: "waveform.badge.mic"
         case .about: "info.circle.fill"
-        case .learning: "graduationcap.fill"; case .remoteAccess: "iphone.radiowaves.left.and.right"; case .cloudModels: "cloud.fill"; case .privacy: "lock.fill"; case .downloads: "arrow.down.circle.fill"; case .diagnostics: "stethoscope"
+        case .voice: "speaker.wave.2.fill"
+        case .learning: "graduationcap.fill"; case .remoteAccess: "iphone.radiowaves.left.and.right"; case .tailscale: "point.3.connected.trianglepath.dotted"; case .cloudModels: "cloud.fill"; case .privacy: "lock.fill"; case .downloads: "arrow.down.circle.fill"; case .diagnostics: "stethoscope"
         }
     }
     var tint: Color {
@@ -80,16 +86,17 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .memory: .purple; case .obsidian: .indigo; case .knowledgeSources: .brown; case .knowledge: .indigo
         case .systemPrompt: .indigo; case .learnedProfile: .teal; case .whatsapp: .green; case .execution: .gray; case .subscriptions: .orange; case .wakePhrase: .pink
         case .about: .gray
-        case .learning: .purple; case .remoteAccess: .teal; case .cloudModels: .indigo; case .privacy: .mint; case .downloads: .blue; case .diagnostics: .red
+        case .voice: .purple
+        case .learning: .purple; case .remoteAccess: .teal; case .tailscale: .blue; case .cloudModels: .indigo; case .privacy: .mint; case .downloads: .blue; case .diagnostics: .red
         }
     }
 
     /// The headings in the list on the left. Merged pages (see `canonical`) are not listed on their own.
     static let groups: [(title: String, items: [SettingsSection])] = [
-        ("Assistant", [.profile, .general, .appearance, .floating, .systemPrompt, .wakePhrase]),
+        ("Assistant", [.profile, .general, .appearance, .floating, .systemPrompt, .voice, .wakePhrase]),
         ("Abilities", [.webSearch, .browser, .computer, .files, .terminal]),
         ("Knowledge", [.memory, .knowledge]),
-        ("App", [.cloudModels, .remoteAccess, .whatsapp, .privacy, .downloads, .diagnostics, .about]),
+        ("App", [.cloudModels, .remoteAccess, .tailscale, .whatsapp, .privacy, .downloads, .diagnostics, .about]),
     ]
 
     /// The page that shows this section. Merged pages live as sections of another page:
@@ -143,6 +150,7 @@ struct SettingsView: View {
         case .knowledge: KnowledgeSettingsPage()
         case .learning: LearningSettingsPage()
         case .remoteAccess: RemoteAccessSettingsPage()
+        case .tailscale: TailscaleSettingsPage()
         case .cloudModels: CloudModelsSettingsPage()
         case .privacy: PrivacySettingsPage()
         case .downloads: DownloadsSettingsPage()
@@ -154,6 +162,7 @@ struct SettingsView: View {
         case .subscriptions: SubscriptionsSettingsPage()
         case .wakePhrase: WakePhraseSettingsPage()
         case .about: AboutSettingsPage()
+        case .voice: VoiceSettingsPage()
         }
     }
 }

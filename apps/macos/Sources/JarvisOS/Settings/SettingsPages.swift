@@ -9,14 +9,13 @@ struct GeneralSettingsPage: View {
     @State private var draft = ""
     var body: some View {
         SettingsPageScaffold(.general) {
-            SettingsGroup("Assistant", footer: "The name appears in chat, in the menu bar and in the floating assistant. Leave it empty to use ArjunOS.") {
+            SettingsGroup("Assistant", footer: "The assistant uses this name everywhere in the app and calls itself by it in chat. The app in Applications, its icon and its macOS menu keep the name ArjunOS. Leave it empty to use ArjunOS.") {
                 SettingRow("Display name") { TextField("ArjunOS", text: $draft).glassField().frame(width: 240) }
             }
         }
         .onAppear { draft = model.assistantName }
         .onChange(of: draft) { _, new in
-            let t = new.trimmingCharacters(in: .whitespacesAndNewlines)
-            model.assistantName = t.isEmpty ? "ArjunOS" : t          // never empty, so the app never shows a blank name
+            model.renameAssistant(new)                                // never empty, so the app never shows a blank name
         }
     }
 }
@@ -34,7 +33,7 @@ struct WebSearchSettingsPage: View {
         SettingsPageScaffold(.webSearch) {
             SettingsGroup(footer: model.offlineMode ? "Offline mode is on, so web search is disabled."
                           : "Only the short search query, never your conversation, is sent to DuckDuckGo. Every search is shown in the chat.") {
-                SettingToggleRow(title: "Allow web search", subtitle: "Needed before ArjunOS can search at all.",
+                SettingToggleRow(title: "Allow web search", subtitle: "Needed before \(AppName.current) can search at all.",
                                  isOn: Binding(get: { model.settings?.webSearchConsented ?? false }, set: { v in Task { await model.updateSettings(consent: v) } }))
                     .disabled(model.offlineMode || model.settings == nil)
                 SettingRow("When to search") {
@@ -50,6 +49,7 @@ struct WebSearchSettingsPage: View {
                 }
                 .disabled(!consented)
             }
+            YouTubeSettingsGroup()
             SettingsGroup("Check it works") {
                 SettingRow("Test web search", subtitle: testOutput) {
                     Button(testing ? "Testing…" : "Run test") { runTest() }.buttonStyle(GlassButtonStyle()).disabled(testing || !consented)
@@ -108,6 +108,7 @@ struct FilesSettingsPage: View {
     var body: some View {
         let chars = model.settings?.attachmentContextChars ?? 12000
         SettingsPageScaffold(.files) {
+            AppleAppsSettingsGroup()
             SettingsGroup("Creating files", footer: "Files are saved in the workspace folder, never overwrite anything (a number is added instead), and only plain-text types like .md, .txt, .js, .json, .html, .css, .csv and .py are allowed. Nothing is run.") {
                 SettingToggleRow(title: "Create files when I ask", subtitle: "For example “create a markdown file about cats”.",
                                  isOn: Binding(get: { model.settings?.filesEnabled ?? true }, set: { v in Task { await model.updateSettings(files: v) } }))
@@ -282,10 +283,13 @@ struct DiagnosticsSettingsPage: View {
                     }
                 }
                 SettingRow("Python for the bridge") { TextField("", text: $m.pythonPath).glassField().frame(width: 320) }
+                SettingRow("Setup", subtitle: "Permissions, Python and the bridge's packages. Safe to run again; it only fixes what's missing.") {
+                    Button("Run setup again") { model.openSetupWizard(fromStart: true) }.buttonStyle(GlassButtonStyle())
+                }
                 if let h = model.health {
                     SettingBlock {
                         VStack(alignment: .leading, spacing: 6) {
-                            SettingStatus(text: h.pdfSupport == false ? "PDF reading unavailable. Run scripts/setup.sh, then restart the bridge."
+                            SettingStatus(text: h.pdfSupport == false ? "PDF reading unavailable. Press Run setup again, then restart the bridge."
                                           : (h.pdfSupport == true ? "PDF reading ready" : "PDF reading unknown"),
                                           kind: h.pdfSupport == true ? .good : .warning)
                             if let py = h.python { Text("Bridge Python: \(py)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }

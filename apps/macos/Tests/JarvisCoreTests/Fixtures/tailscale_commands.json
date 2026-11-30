@@ -1,0 +1,67 @@
+{
+ "commands": [
+  {
+   "id": "status",
+   "title": "Show status",
+   "command": "/usr/local/bin/tailscale status",
+   "changes_system": false,
+   "needs_peer": false
+  },
+  {
+   "id": "ip",
+   "title": "Show this Mac's Tailscale addresses",
+   "command": "/usr/local/bin/tailscale ip",
+   "changes_system": false,
+   "needs_peer": false
+  },
+  {
+   "id": "netcheck",
+   "title": "Check the network (DERP, UDP, latency)",
+   "command": "/usr/local/bin/tailscale netcheck",
+   "changes_system": false,
+   "needs_peer": false
+  },
+  {
+   "id": "version",
+   "title": "Show the version",
+   "command": "/usr/local/bin/tailscale version",
+   "changes_system": false,
+   "needs_peer": false
+  },
+  {
+   "id": "ping",
+   "title": "Ping a device on your tailnet",
+   "command": "/usr/local/bin/tailscale ping --c 3 <device>",
+   "changes_system": false,
+   "needs_peer": true
+  },
+  {
+   "id": "open_app",
+   "title": "Open the Tailscale app",
+   "command": "/usr/bin/open -g -a Tailscale",
+   "changes_system": false,
+   "needs_peer": false
+  },
+  {
+   "id": "up",
+   "title": "Connect (tailscale up)",
+   "command": "/usr/local/bin/tailscale up",
+   "changes_system": true,
+   "needs_peer": false
+  },
+  {
+   "id": "down",
+   "title": "Disconnect (tailscale down)",
+   "command": "/usr/local/bin/tailscale down",
+   "changes_system": true,
+   "needs_peer": false
+  },
+  {
+   "id": "quit_app",
+   "title": "Quit the Tailscale app",
+   "command": "/usr/bin/osascript -e quit app \"Tailscale\"",
+   "changes_system": true,
+   "needs_peer": false
+  }
+ ]
+}

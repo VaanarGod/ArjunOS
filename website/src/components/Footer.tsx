@@ -35,6 +35,7 @@ export default function Footer() {
           <div>
             <h4 className="text-sm font-semibold text-white">Product</h4>
             <ul className="mt-4 space-y-2 text-sm text-gray-400">
+              <li><Link to="/whats-new" className="hover:text-cyan">What's new</Link></li>
               <li><Link to="/features" className="hover:text-cyan">Features</Link></li>
               <li><Link to="/product" className="hover:text-cyan">Product</Link></li>
               <li><Link to="/download" className="hover:text-cyan">Download</Link></li>
@@ -45,6 +46,7 @@ export default function Footer() {
           <div>
             <h4 className="text-sm font-semibold text-white">Resources</h4>
             <ul className="mt-4 space-y-2 text-sm text-gray-400">
+              <li><Link to="/setup" className="hover:text-cyan">Setup guide</Link></li>
               <li><Link to="/docs" className="hover:text-cyan">Documentation</Link></li>
               <li><Link to="/about" className="hover:text-cyan">About</Link></li>
               <li><a href={REPO_URL} target="_blank" rel="noreferrer" className="hover:text-cyan">GitHub</a></li>

@@ -42,7 +42,7 @@ public actor BridgeSupervisor {
         if case .running = state { return }
         state = .starting
         guard FileManager.default.isExecutableFile(atPath: cfg.pythonExecutable) else {
-            state = .failed("Python not found at \(cfg.pythonExecutable). Run scripts/setup.sh, or set the path in Settings → Diagnostics.")
+            state = .failed("Python not found at \(cfg.pythonExecutable). Press Run setup (or Settings → Diagnostics → Run setup again), or set the path there.")
             return
         }
         for attempt in 1...3 {

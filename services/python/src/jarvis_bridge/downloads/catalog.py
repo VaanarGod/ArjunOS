@@ -36,18 +36,29 @@ GH_SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
 # "macos_aarch64" archive holds an x86_64 program), so speech runs on sherpa-onnx (k2-fsa, Apache-2.0): one small program that runs
 # Whisper, NVIDIA Parakeet and Piper voices on this Mac. A whisper.cpp program the user already has (e.g. Homebrew's whisper-cli) is used
 # with the official ggml model instead.
+# Whisper sizes for whisper.cpp (official ggml files, sizes and SHA-256 from the Hugging Face repo's LFS pointers). The id is the
+# file's middle part (ggml-<id>.bin) and the value of the voice_whisper_model setting.
+WHISPER_GGML = {
+    "base.en": ("base (English)", 147_964_211, "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002", "Fast, good accuracy."),
+    "small.en": ("small (English)", 487_614_201, "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d", "More accurate than base, still quick."),
+    "medium.en": ("medium (English)", 1_533_774_781, "cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356", "Very accurate English; slower, needs about 2 GB of memory."),
+    "large-v3-turbo": ("large v3 turbo (many languages)", 1_624_555_275, "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69", "Close to large v3 accuracy at several times the speed; recognises the spoken language."),
+    "large-v3": ("large v3 (many languages)", 3_095_033_483, "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2", "The most accurate and the slowest; needs about 4 GB of memory."),
+}
+
 VOICE = [
-    Item("tool.sherpa-onnx", "archive", "sherpa-onnx speech runtime", "speech_runtime", "Apache-2.0", 21_914_267,
-         url=GH_SHERPA + "v2.0.3/sherpa-onnx-v2.0.3-osx-arm64-shared.tar.bz2",
-         sha256="14afb4ed15dc4f376c69be5a795039824e47f5ffcfc2488556f796ecaf420d07", dest="tools/sherpa-onnx",
+    # Pinned to 1.13.8, the last release with espeak-ng built in: 2.x ignores --vits-data-dir, so Piper voices fail to turn text into sound.
+    Item("tool.sherpa-onnx", "archive", "sherpa-onnx speech runtime", "speech_runtime", "Apache-2.0", 20_314_448,
+         url=GH_SHERPA + "v1.13.8/sherpa-onnx-v1.13.8-osx-arm64-shared.tar.bz2",
+         sha256="b10e5c7e2c30ea03de9c442655d14860d9edc475c6251d58a8f5f06e913a1d56", dest="tools/sherpa-onnx",
          homepage="https://github.com/k2-fsa/sherpa-onnx", note="The program that runs speech models on this Mac (Apple Silicon build). Needed by Whisper, Parakeet and Piper below."),
     Item("stt.whisper-base.en", "archive", "Whisper base (English), for sherpa-onnx", "speech_input", "MIT (OpenAI Whisper)", 208_576_005, exact_size=True,
          url=GH_SHERPA + "asr-models/sherpa-onnx-whisper-base.en.tar.bz2", dest="stt/whisper-base.en",
          homepage="https://github.com/openai/whisper", note="Speech-to-text for push-to-talk. Good accuracy, fast on Apple Silicon."),
-    Item("stt.whisper-ggml-base.en", "file", "Whisper base (English), for whisper.cpp", "speech_input", "MIT (OpenAI Whisper)", 147_964_211,
-         url="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
-         sha256="a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002", dest="stt/ggml-base.en.bin",
-         homepage="https://github.com/ggml-org/whisper.cpp", note="The model file for a whisper.cpp program already installed on this Mac (for example Homebrew's whisper-cli)."),
+    *[Item(f"stt.whisper-ggml-{wid}", "file", f"Whisper {title}, for whisper.cpp", "speech_input", "MIT (OpenAI Whisper)", size,
+           url=f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{wid}.bin", sha256=sha, dest=f"stt/ggml-{wid}.bin",
+           homepage="https://github.com/ggml-org/whisper.cpp", note=f"{note} Runs with the whisper.cpp program already on this Mac (for example Homebrew's whisper-cli).")
+      for wid, (title, size, sha, note) in WHISPER_GGML.items()],
     Item("stt.parakeet-tdt-0.6b-v2", "files", "NVIDIA Parakeet TDT 0.6B v2 (English)", "speech_input", "CC-BY-4.0 (NVIDIA)", 661_288_526,
          dest="stt/parakeet-tdt-0.6b-v2-int8", homepage="https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2",
          note="A second speech-to-text engine from NVIDIA's NeMo family, run by sherpa-onnx (8-bit). Very accurate English with punctuation.",
@@ -60,6 +71,11 @@ VOICE = [
          sha256="10dc268f3e371696d721486123e2705a9fc1faa113491979fde4d88dba1f1b1c", dest="tts/piper-libritts_r-medium",
          homepage="https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/libritts_r/medium",
          note="A natural Piper voice for spoken replies, run by sherpa-onnx on this Mac."),
+    Item("tts.kokoro-multi-lang-v1_0", "archive", "Kokoro voices (54 voices, 9 languages)", "speech_output", "Apache-2.0 (hexgrad Kokoro-82M)", 132_353_410,
+         url=GH_SHERPA + "tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
+         sha256="72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653", dest="tts/kokoro-multi-lang-v1_0",
+         homepage="https://huggingface.co/hexgrad/Kokoro-82M",
+         note="Kokoro, a small and very natural voice model, run by sherpa-onnx on this Mac (8-bit). All 54 voices come in this one package; pick the ones you want in Settings → Voice."),
 ]
 
 CATALOG = [*EMBEDDINGS, *VISION, *VOICE]

@@ -34,7 +34,6 @@ struct DarkSidebar: View {
                     collapsible("Work", open: $workOpen, dot: !workOpen && NavSection.workTools.contains(model.selection) ? DarkPalette.accentSoft : nil)
                     if workOpen {
                         ForEach(DarkNav.work) { navRow($0) }
-                        DarkSideRow(symbol: "globe", title: "Browser", selected: false, trailing: model.browser.isOpen ? "open" : nil) { model.browser.toggle() }
                         ForEach(NavSection.workTools) { navRow($0) }
                     }
                     group("Know")

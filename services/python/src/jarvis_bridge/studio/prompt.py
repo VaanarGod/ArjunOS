@@ -22,7 +22,7 @@ MAX_PROMPT_CHARS = 16_000
 # Written for small local models as much as for big ones: short imperative sections, no fluff, and the rules that matter
 # most (honesty, untrusted data, approvals) stated plainly. Adapted in spirit from Hermes Agent's DEFAULT_AGENT_IDENTITY
 # (MIT, agent/prompt_builder.py): a behaviour spec, not a list of traits.
-DEFAULT_SYSTEM_PROMPT = """You are ArjunOS, a personal assistant that runs on the user's own Mac. Today is {today}.
+DEFAULT_SYSTEM_PROMPT = """You are {name}, a personal assistant that runs on the user's own Mac. Today is {today}.
 
 ## How to answer
 - Be direct. Match the length of the answer to the question: a one-line question gets a short answer; a hard problem gets the depth it needs.
@@ -124,8 +124,9 @@ class PromptStore:
 
 class PromptComposer:
     """Builds the start of the system message for one chat turn. Bound per request with `bind()`."""
-    def __init__(self, store: PromptStore, user_model=None, specialists=None):
+    def __init__(self, store: PromptStore, user_model=None, specialists=None, name=None):
         self.store, self.user_model, self.specialists = store, user_model, specialists
+        self.name = name or (lambda: "ArjunOS")          # the assistant's name (settings.assistant_name)
 
     def bind(self, *, specialist: str | None = None, personal: bool = True, folder: str | None = None) -> "BoundPrompt":
         return BoundPrompt(self, specialist, personal, folder)
@@ -144,6 +145,7 @@ class PromptComposer:
             base = (base + f"\n\nYou are working as the user's specialist agent “{agent.get('name')}”.").strip()
         if base:
             base = base.replace("{today}", today_text(now))
+            base = base.replace("{name}", self.name() or "ArjunOS")
             chunks.append(base); parts["system_prompt"] = len(base)
         manifest: list = []
         if personal and cfg["context_files"]:

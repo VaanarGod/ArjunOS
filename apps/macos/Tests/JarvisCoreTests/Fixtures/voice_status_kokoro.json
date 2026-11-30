@@ -1,0 +1,130 @@
+{
+ "stt": {
+  "setting": "whisper",
+  "active": "apple",
+  "whisper_model": "base.en",
+  "whisper_model_in_use": null,
+  "whisper_models": [
+   {
+    "id": "base.en",
+    "installed": false,
+    "download": "stt.whisper-ggml-base.en"
+   },
+   {
+    "id": "small.en",
+    "installed": false,
+    "download": "stt.whisper-ggml-small.en"
+   },
+   {
+    "id": "medium.en",
+    "installed": false,
+    "download": "stt.whisper-ggml-medium.en"
+   },
+   {
+    "id": "large-v3-turbo",
+    "installed": false,
+    "download": "stt.whisper-ggml-large-v3-turbo"
+   },
+   {
+    "id": "large-v3",
+    "installed": false,
+    "download": "stt.whisper-ggml-large-v3"
+   }
+  ],
+  "engines": [
+   {
+    "id": "whisper",
+    "title": "Whisper",
+    "ready": false,
+    "via": null,
+    "whisper_cpp": null,
+    "offer": [
+     "stt.whisper-base.en"
+    ]
+   },
+   {
+    "id": "parakeet",
+    "title": "NVIDIA Parakeet",
+    "ready": false,
+    "via": null,
+    "offer": [
+     "stt.parakeet-tdt-0.6b-v2"
+    ]
+   },
+   {
+    "id": "apple",
+    "title": "Apple on-device speech",
+    "ready": true,
+    "via": "macOS",
+    "offer": []
+   }
+  ]
+ },
+ "tts": {
+  "setting": "kokoro",
+  "active": "kokoro",
+  "speak_replies": true,
+  "kokoro_voice": "bm_george",
+  "kokoro_voices": [
+   {
+    "id": "af_alloy",
+    "sid": 0,
+    "name": "Alloy",
+    "language": "English (US)",
+    "gender": "female",
+    "recommended": false,
+    "picked": false
+   },
+   {
+    "id": "af_aoede",
+    "sid": 1,
+    "name": "Aoede",
+    "language": "English (US)",
+    "gender": "female",
+    "recommended": false,
+    "picked": false
+   },
+   {
+    "id": "af_bella",
+    "sid": 2,
+    "name": "Bella",
+    "language": "English (US)",
+    "gender": "female",
+    "recommended": true,
+    "picked": false
+   },
+   {
+    "id": "bm_george",
+    "sid": 26,
+    "name": "George",
+    "language": "English (UK)",
+    "gender": "male",
+    "recommended": true,
+    "picked": true
+   }
+  ],
+  "engines": [
+   {
+    "id": "kokoro",
+    "title": "Kokoro",
+    "ready": true,
+    "via": "sherpa-onnx",
+    "offer": []
+   },
+   {
+    "id": "piper",
+    "title": "Piper",
+    "ready": true,
+    "via": "sherpa-onnx",
+    "offer": []
+   },
+   {
+    "id": "apple",
+    "title": "Apple voices",
+    "ready": true,
+    "via": "macOS",
+    "offer": []
+   }
+  ]
+ }
+}

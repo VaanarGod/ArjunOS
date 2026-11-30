@@ -119,6 +119,24 @@ async def build() -> dict:
             out["knowledge_graph_search"] = await kget("/v1/knowledge/graph/search", q="birthday")
             out["semantic_status"] = (await c.get("/v1/semantic/status")).json()
             out["context_info"] = (await c.get("/v1/context", params={"endpoint": key, "model": "llama3.2:3b"})).json()
+            # a YouTube transcript: the real fetch/parse code against a mocked youtube.com (no network)
+            import functools
+            from jarvis_bridge.api import server as srv
+            from jarvis_bridge.chat import youtube as yt
+            from test_youtube import yt_transport, PUBLIC
+            real = srv.fetch_transcript
+            srv.fetch_transcript = functools.partial(yt.fetch_transcript, transport=yt_transport(), resolver=PUBLIC)
+            try:
+                r = await c.post("/v1/youtube/transcript", json={"url": "https://youtu.be/dQw4w9WgXcQ", "consent": True})
+                assert r.status_code == 200, r.text; out["youtube_transcript"] = r.json()
+            finally: srv.fetch_transcript = real
+            await c.put("/v1/settings", json={"youtube_consented": False})
+            # Whisper installs: only ArjunOS's own folder, so the fixture is the same on every Mac
+            stt = Path(td) / "models" / "stt"; stt.mkdir(parents=True, exist_ok=True); (stt / "ggml-base.en.bin").write_bytes(b"0" * 1000)
+            wi = (await c.get("/v1/voice/whisper-installs")).json()
+            wi["items"] = [{**i, "in_use": False} for i in wi["items"] if i["source"] == "ArjunOS"]   # in_use depends on this Mac's whisper-cli
+            wi["counts"] = {"model": len(wi["items"])}; wi["total_bytes"] = sum(i["size"] for i in wi["items"])
+            out["whisper_installs"] = json.loads(json.dumps(wi).replace(str(Path(td).resolve()), "STATE").replace(td, "STATE"))
             dl = json.dumps((await c.get("/v1/downloads")).json())
             out["downloads"] = json.loads(dl.replace(str(Path(td).resolve()), "STATE").replace(td, "STATE"))
         await svc.close()

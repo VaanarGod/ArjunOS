@@ -1,7 +1,20 @@
 import Section from '../components/ui/Section'
 import Scene3D from '../components/three/Scene3D'
+import { Link } from 'react-router-dom'
 import { GitBranch, CheckCircle2, Clock } from 'lucide-react'
 import { APP_VERSION, REPO_URL, RELEASES_URL } from '../data/content'
+
+const released020 = [
+  'First-launch setup wizard: Python, Ollama and Qwen3.5 2B, optional voice, assistant naming, resume and a final check',
+  'Run setup again from Settings → Diagnostics',
+  'Answer speed (tok/s) and Read aloud next to Regenerate',
+  'Edit and Copy under your own messages',
+  'Update log and Check for updates via GitHub Releases (SHA-256 checked)',
+  'Whisper on this Mac: every Whisper install found, with sizes',
+  'Stable signing so macOS keeps permissions across reinstalls',
+  'Faster Settings and Pets, sharper pixel-art pets, a pet position picker, mini chat follows Appearance',
+  'Calendar and Apple Notes from chat, YouTube transcripts, Doc pane, Crew as a chat thread',
+]
 
 const released = [
   'Local chat — Ollama, LM Studio, llama.cpp, vLLM and any OpenAI-compatible server',
@@ -30,9 +43,8 @@ const released = [
 ]
 
 const next = [
-  'Notarized builds (today the app is signed ad hoc for your own Mac)',
+  'Notarized builds (today the app is signed for your own Mac, not notarized)',
   'iPhone app in the App Store (today: install it yourself from Xcode, free Apple ID)',
-  'First-run setup wizard',
   'Real-model quality measurements for the new agent features',
 ]
 
@@ -73,7 +85,19 @@ export default function Changelog() {
             <div className="mt-6 grid gap-8 md:grid-cols-2">
               <div>
                 <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
-                  <CheckCircle2 size={15} className="text-cyan" /> Shipped
+                  <CheckCircle2 size={15} className="text-cyan" /> New in {APP_VERSION}
+                </div>
+                <ul className="mb-4 space-y-2 text-sm text-gray-300">
+                  {released020.map((item) => (
+                    <li key={item} className="flex items-start gap-2">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+                <Link to="/whats-new" className="mb-8 inline-block text-sm font-semibold text-cyan hover:text-ice">Read what's new →</Link>
+                <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
+                  <CheckCircle2 size={15} className="text-gray-500" /> Already in 0.1
                 </div>
                 <ul className="space-y-2 text-sm text-gray-400">
                   {released.map((item) => (
@@ -110,7 +134,7 @@ export default function Changelog() {
           </div>
 
           <div className="rounded-3xl border border-dashed border-white/10 bg-white/[0.01] p-8 text-center">
-            <p className="text-sm text-gray-500">Previous releases will appear here as new versions ship.</p>
+            <p className="text-sm text-gray-500">0.1.0 was released on 2026-11-11. Every release is listed on GitHub Releases.</p>
           </div>
         </div>
       </Section>

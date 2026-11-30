@@ -1,0 +1,29 @@
+{
+ "shared": true,
+ "crews": [
+  {
+   "id": "crew_1",
+   "running": true,
+   "finished_at": null
+  }
+ ],
+ "tasks": [
+  {
+   "id": "task_1",
+   "agent": "researcher",
+   "state": "running",
+   "started": 1.0,
+   "finished": null,
+   "model": "ollama|llama3"
+  }
+ ],
+ "routines": [
+  {
+   "id": "r1",
+   "title": "Daily brief",
+   "kind": "brief",
+   "enabled": true,
+   "next_run": 2.0
+  }
+ ]
+}

@@ -1,19 +1,37 @@
 # ArjunOS for iPhone
 
-A native SwiftUI app that chats with ArjunOS on your Mac: conversation list, model picker, streaming answers and voice
-messages (turned into text on the iPhone). It talks only to your Mac's **Remote access** server, over your Wi-Fi or
+A native SwiftUI companion for ArjunOS on your Mac, in the Mac app's Dark design. **Home** shows whether the Mac is
+reachable, the active model and agent, what's connected on the Mac (models, mail, WhatsApp, MCP, reminders, voice), running
+crews and agent tasks, Tailscale status and recent chats. **Chats** streams answers from your Mac's models (optionally as one of
+your agents). **Voice** is a hands-free conversation with an animated orb: hold to talk, or tap the orb and just speak; tap again
+to interrupt. Speech is recognised on the iPhone or by your Mac's Whisper, and replies are read with an iPhone voice or the Mac's
+Piper voice. The app reconnects by itself when the network changes or the Mac comes back. It talks only to your Mac's **Remote access** server, over your Wi-Fi or
 Tailscale. Nothing goes through a cloud service. It reuses `JarvisCore` from `apps/macos` (the chat models, the conversation
 store and `CompanionClient`).
 
 | File | What it is |
 |---|---|
 | `ArjunPhone.xcodeproj` | Xcode project (one iOS app target, local package `../macos` for `JarvisCore`) |
-| `Sources/ArjunPhone/PhoneModel.swift` | State: pairing (token in the iPhone Keychain), models, conversations (JSON on the phone) |
-| `Sources/ArjunPhone/Views.swift` | Pairing (QR scan or pasted link), chat list, chat, settings, voice messages |
+| `Sources/ArjunPhone/PhoneModel.swift` | State: pairing (token in the iPhone Keychain), connection + reconnect, models, agents, Mac status, conversations (JSON on the phone) |
+| `Sources/ArjunPhone/Views.swift` | App, tabs, pairing (QR scan or pasted link), chat list, chat, settings, dictation |
+| `Sources/ArjunPhone/DashboardView.swift` | Home dashboard and the model / agent picker |
+| `Sources/ArjunPhone/VoiceController.swift`, `VoiceViews.swift` | Voice mode: push-to-talk, hands-free, speech to text, spoken replies, orb, voice settings |
+| `Sources/ArjunPhone/NetworkWatch.swift`, `TailscaleHelpView.swift` | Network changes, Tailscale detection on the iPhone, connection diagnostics and setup steps |
+| `Sources/ArjunPhone/PhoneTheme.swift` | Colours and cards shared with the Mac's Dark design |
 | `Info.plist` | Allows plain http to your local network and `*.ts.net` (the Mac) only |
-| `../macos/Sources/JarvisCore/CompanionClient.swift` | Pairing-code parser and the client for `/api/companion/*` |
+| `../macos/Sources/JarvisCore/CompanionClient.swift`, `CompanionDashboard.swift` | Pairing-code parser and the client for `/api/companion/*` (chat, status, agents, activity, voice) |
 
 ## Install on your iPhone (free Apple ID, no paid developer account)
+
+**Quickest:** after steps 1 and 4 below (Apple ID in Xcode, phone connected and trusted with Developer Mode on), run
+
+```bash
+scripts/install-iphone.sh --launch
+```
+
+It finds your team and your iPhone, builds, signs and installs the app. Options: `--device <name>`, `--team <ID>`,
+`--bundle-id local.arjunos.phone.yourname` (if the default is taken), `--dry-run`, `--build-only`. Run it again every 7 days
+with a free Apple ID. The steps below do the same by hand in Xcode.
 
 1. **On the Mac:** install Xcode from the App Store and open it once. In Xcode → Settings → Accounts, add your Apple ID.
 2. Open `apps/ios/ArjunPhone.xcodeproj` in Xcode.
@@ -40,6 +58,10 @@ With a free Apple ID the app is signed for **7 days**; after that, connect the p
 5. Pick a model in the chat's model menu and start chatting. Pull down on the chat list to reconnect.
 
 A paired phone can only chat with your models: it can't control the Mac, read files, mail or notes, or run commands.
+If you turn on **Show my agents and activity on paired phones** (Mac: Settings → Remote access), it can also chat with your agents
+(their instructions only; their tools never run from the phone) and see the names and states of running crews, agent tasks and
+reminders. Tailscale on the Mac is managed from the Mac only (Settings → Tailscale); the phone just checks and explains the connection
+(Settings → Connection help and Tailscale).
 Remove it any time in Settings → Remote access → Paired devices. The pairing code only works for private-network
 addresses (192.168.x, 10.x, 172.16–31.x, 100.64–127.x Tailscale, `*.local`, `*.ts.net`).
 

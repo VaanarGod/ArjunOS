@@ -45,21 +45,31 @@ struct RootView: View {
                             .frame(width: browserWidth(geo.size.width))
                             .padding(.trailing, 10).padding(.vertical, 10)
                             .transition(.move(edge: .trailing).combined(with: .opacity))
+                    } else if model.doc.isOpen {
+                        SplitHandle(totalWidth: geo.size.width)
+                        DocPane()
+                            .frame(width: browserWidth(geo.size.width))
+                            .padding(.trailing, 10).padding(.top, 52).padding(.bottom, 10)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)          // GeometryReader would otherwise pin the content to the top-left
                 .animation(Theme.gentle, value: browser.isOpen)
+                .animation(Theme.gentle, value: model.doc.isOpen)
             }
             .overlay(alignment: .topTrailing) {
-                if !browser.isOpen { BrowserToggleButton().padding(.top, 12).padding(.trailing, 16).transition(.opacity) }
+                if !browser.isOpen {
+                    HStack(spacing: 8) { DocToggleButton(); BrowserToggleButton() }.padding(.top, 12).padding(.trailing, 16).transition(.opacity)
+                }
             }
         }
-        .overlay { if model.needsWelcome { WelcomeOverlay().transition(.opacity) } }          // first launch: ask what to call the user
+        .overlay { if model.needsWelcome && !model.showSetupWizard { WelcomeOverlay().transition(.opacity) } }          // first launch: ask what to call the user
+        .overlay { if model.showSetupWizard { SetupWizardOverlay().transition(.opacity) } }   // fresh Mac: permissions + the bridge's Python
         .sheet(item: Binding(get: { model.downloads.consentItem }, set: { if $0 == nil { model.downloads.decline() } })) { item in
             DownloadConsentSheet(item: item)                                                  // every download asks here first
         }
         .animation(.smooth(duration: 0.25), value: model.needsWelcome)
-        .frame(minWidth: browser.isOpen ? 1180 : 1020, minHeight: 680)
+        .frame(minWidth: browser.isOpen || model.doc.isOpen ? 1180 : 1020, minHeight: 680)
         .environment(browser)
         .environment(\.openURL, OpenURLAction { url in model.openLink(url); return .handled })     // links in chat open in the built-in browser
         .background(WindowAccessor())
@@ -85,7 +95,6 @@ struct SectionContent: View {
         case .notes: WorkspaceToolScreen(section) { NotesTab() }
         case .documents: WorkspaceToolScreen(section) { DocumentsTab() }
         case .compare: WorkspaceToolScreen(section) { CompareTab() }
-        case .personas: WorkspaceToolScreen(section) { PersonasTab() }
         case .cookbook: WorkspaceToolScreen(section) { CookbookTab() }
         case .models: ModelsView()
         case .tools: McpView()
@@ -132,9 +141,11 @@ struct BridgeFailureBanner: View {
             VStack(alignment: .leading) {
                 Text("The local AI bridge is not running").bold()
                 Text(message).font(.caption).textSelection(.enabled)
-                Text("Chat, models and memory need the bridge. Run scripts/setup.sh (or fix the Python path in Settings), then retry.").font(.caption).foregroundStyle(.secondary)
+                Text("Chat, models and memory need the bridge. Run setup to install what it needs (or fix the Python path in Settings), then retry.").font(.caption).foregroundStyle(.secondary)
             }
-            Spacer(); Button("Retry") { Task { await model.restartBridge() } }.buttonStyle(GlassButtonStyle())
+            Spacer()
+            Button("Run setup") { model.openSetupWizard() }.buttonStyle(GlassButtonStyle())
+            Button("Retry") { Task { await model.restartBridge() } }.buttonStyle(GlassButtonStyle())
         }.padding(12).liquidGlass(in: RoundedRectangle(cornerRadius: 14), tint: .red.opacity(0.5)).padding(.horizontal, 16)
     }
 }

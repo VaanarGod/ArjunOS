@@ -216,6 +216,7 @@ struct PersonalKnowledgeView: View {
             switch b {
             case .http(_, let m): return m
             case .transport, .notRunning: return "The local bridge isn't running. Open Settings → Diagnostics to restart it."
+            case .timedOut: return b.localizedDescription
             case .decoding(let m): return "The bridge answered in a way this version of the app does not understand (\(m)). Update both the app and the bridge from the same package."
             }
         }

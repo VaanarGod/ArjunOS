@@ -28,10 +28,14 @@ public struct MailTriage: Codable, Sendable, Equatable {
 public struct MailSummary: Codable, Sendable, Identifiable, Equatable {
     public var uid: String
     public var from: String
+    /// The sender's display name and address, decoded by the bridge (older bridges leave these out).
+    public var fromName: String?
+    public var fromEmail: String?
     public var to: String?
     public var subject: String
     public var date: String?
     public var messageId: String?
+    public var hasAttachments: Bool?
     public var unread: Bool
     public var flagged: Bool
     public var snippet: String
@@ -53,7 +57,14 @@ public struct MailMessage: Codable, Sendable, Equatable {
     public var messageId: String?
     public var references: String?
     public var replyTo: String?
+    public var fromName: String?
+    public var fromEmail: String?
+    /// Plain text (the text part, or the HTML part with tags removed). Used for summaries and when there is no HTML.
     public var body: String
+    /// The HTML part after the bridge's sanitizer (no scripts, frames, forms or event handlers; cid: images inlined).
+    public var html: String?
+    /// The HTML refers to remote images or styles, which stay blocked until the person asks for them.
+    public var remoteContent: Bool?
     public var attachments: [MailAttachment]
 }
 

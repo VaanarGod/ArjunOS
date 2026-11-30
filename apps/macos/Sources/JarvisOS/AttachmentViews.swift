@@ -17,6 +17,7 @@ enum FileIcon {
         case "legacy", "binary": "doc.questionmark"
         case "html": "globe"
         case "image": "photo"
+        case "youtube": "play.rectangle.fill"
         default: "doc.plaintext"
         }
     }
@@ -57,12 +58,16 @@ struct DraftChip: View {
             switch draft.state {
             case .reading: ProgressView().controlSize(.small).frame(width: 34, height: 34)
             case .ready: if let a = draft.attachment { AttachmentThumb(attachment: a) }
+            case .failed where draft.youtubeLink != nil: Image(systemName: "play.rectangle.fill").foregroundStyle(.red).frame(width: 34, height: 34)
             case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.orange).frame(width: 34, height: 34)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(draft.name).font(.callout).lineLimit(1).truncationMode(.middle)
                 switch draft.state {
                 case .reading: Text(draft.progress ?? "Reading…").font(.caption2).foregroundStyle(.secondary)
+                case .failed(let m) where draft.youtubeLink != nil:
+                    Text(m).font(.caption2).foregroundStyle(.secondary).lineLimit(2).help(m)
+                    YouTubeConsentButton(draft: draft)
                 case .failed(let m): Text(m).font(.caption2).foregroundStyle(Color.orange).lineLimit(3).help(m)
                 case .ready:
                     if let note = draft.attachment?.note { Text(note).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }

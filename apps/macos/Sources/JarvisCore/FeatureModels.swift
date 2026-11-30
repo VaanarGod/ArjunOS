@@ -357,11 +357,31 @@ public struct VoiceEngineInfo: Codable, Sendable, Equatable, Identifiable {
     public var offer: [String]              // download ids that would make it ready, in order
     public var whisperCpp: String?
 }
+public struct WhisperSizeInfo: Codable, Sendable, Equatable, Identifiable {
+    public var id: String                   // base.en | small.en | medium.en | large-v3-turbo | large-v3
+    public var installed: Bool
+    public var download: String             // the download id that installs it
+}
+/// One Kokoro voice (all 54 come in one package; `picked` = shown in the user's voice menu).
+public struct KokoroVoiceInfo: Codable, Sendable, Equatable, Identifiable {
+    public var id: String                   // af_heart, bm_george, …
+    public var sid: Int
+    public var name: String
+    public var language: String
+    public var gender: String
+    public var recommended: Bool
+    public var picked: Bool
+}
 public struct VoiceSide: Codable, Sendable, Equatable {
-    public var setting: String              // auto | whisper | parakeet | apple   /  auto | piper | apple
+    public var setting: String              // auto | whisper | parakeet | apple   /  auto | kokoro | piper | apple
     public var active: String               // what is really used now
     public var engines: [VoiceEngineInfo]
     public var speakReplies: Bool?
+    public var whisperModel: String?        // speech to text only: the chosen Whisper size for whisper.cpp
+    public var whisperModelInUse: String?   // the size really used (the chosen one once downloaded)
+    public var whisperModels: [WhisperSizeInfo]?
+    public var kokoroVoice: String?         // voice output only: the Kokoro voice used for replies
+    public var kokoroVoices: [KokoroVoiceInfo]?
     public func engine(_ id: String) -> VoiceEngineInfo? { engines.first { $0.id == id } }
 }
 public struct VoiceStatus: Codable, Sendable, Equatable { public var stt: VoiceSide; public var tts: VoiceSide }

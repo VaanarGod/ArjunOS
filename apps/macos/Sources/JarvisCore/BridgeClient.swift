@@ -5,12 +5,15 @@ public enum BridgeError: Error, LocalizedError, Equatable {
     case transport(String)
     case decoding(String)
     case notRunning
+    /// The bridge is up but a slow step (a model loading, a mail server) didn't answer within the request's timeout.
+    case timedOut
     public var errorDescription: String? {
         switch self {
         case .http(let s, let m): return "Bridge returned HTTP \(s): \(m)"
         case .transport(let m): return "Cannot reach the local bridge: \(m)"
         case .decoding(let m): return "Unexpected bridge response: \(m)"
         case .notRunning: return "The local bridge is not running."
+        case .timedOut: return "The local bridge is still working on that and didn't answer in time. Try again in a moment."
         }
     }
 }
@@ -31,7 +34,11 @@ public actor BridgeClient {
         self.baseURL = baseURL; self.token = token; self.session = session
     }
 
-    func makeRequest(_ path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 30) -> URLRequest {
+    /// How long a request may sit without the bridge sending anything back. Many routes wait on a model (cold local models take
+    /// a minute to load) or a remote server (IMAP, calendars), so 30 s was too short and showed "timed out" while the bridge was fine.
+    public static let defaultTimeout: TimeInterval = 180
+
+    func makeRequest(_ path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = BridgeClient.defaultTimeout) -> URLRequest {
         var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
         comps.path = parts[0]
@@ -46,7 +53,7 @@ public actor BridgeClient {
     private func perform<T: Decodable>(_ req: URLRequest, as: T.Type) async throws -> T {
         let data: Data, resp: URLResponse
         do { (data, resp) = try await session.data(for: req) }
-        catch { throw BridgeError.transport(error.localizedDescription) }
+        catch { throw Self.bridgeError(error) }
         guard let http = resp as? HTTPURLResponse else { throw BridgeError.transport("non-HTTP response") }
         guard (200..<300).contains(http.statusCode) else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -55,6 +62,12 @@ public actor BridgeClient {
         }
         do { return try decoder.decode(T.self, from: data) }
         catch { throw BridgeError.decoding(String(describing: error)) }
+    }
+
+    /// A timeout means the bridge is up but still busy (a model or mail server is slow), not that it is unreachable: say so plainly.
+    static func bridgeError(_ error: Error) -> BridgeError {
+        if let u = error as? URLError, u.code == .timedOut { return .timedOut }
+        return .transport(error.localizedDescription)
     }
 
     public func get<T: Decodable>(_ path: String, as type: T.Type = T.self) async throws -> T {
@@ -69,7 +82,7 @@ public actor BridgeClient {
     }
 
     // MARK: Typed API
-    public func health() async throws -> BridgeHealth { try await get("/v1/health") }
+    public func health() async throws -> BridgeHealth { try await perform(makeRequest("/v1/health", timeout: 10), as: BridgeHealth.self) }
     public func providers() async throws -> [Provider] { try await get("/v1/providers") }
     public func models() async throws -> [ModelEntry] { try await get("/v1/models") }
     public func agentTree() async throws -> [AgentNode] { try await get("/v1/agents/tree") }

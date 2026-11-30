@@ -8,17 +8,68 @@ import JarvisCore
 @main
 struct ArjunPhoneApp: App {
     @State private var model = PhoneModel()
+    @State private var voice = VoiceController()
+    @Environment(\.scenePhase) private var scenePhase
     var body: some Scene {
         WindowGroup {
-            RootView().environment(model).preferredColorScheme(.dark)
+            RootView().environment(model).environment(voice).preferredColorScheme(.dark).tint(PhoneTheme.accent)
+                .onAppear {
+                    voice.model = model
+                    model.onReply = { text in voice.replied(text) }
+                }
+        }
+        .onChange(of: scenePhase) { _, p in
+            switch p {
+            case .active: Task { await model.connect() }
+            case .background: model.pause(); Task { await voice.stopAll() }
+            default: break
+            }
         }
     }
 }
 
 struct RootView: View {
+    enum Tab: Hashable { case home, chats, voice, settings }
+    @Environment(PhoneModel.self) private var model
+    @State private var tab: Tab = .home
+    @State private var openChat: UUID?
+    var body: some View {
+        Group {
+            if model.pairing == nil { PairView().transition(.opacity) }
+            else {
+                TabView(selection: $tab) {
+                    DashboardView(tab: $tab, openChat: $openChat).tabItem { Label("Home", systemImage: "house.fill") }.tag(Tab.home)
+                    ConversationsView(openChat: $openChat).tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right.fill") }.tag(Tab.chats)
+                    VoiceScreen().tabItem { Label("Voice", systemImage: "waveform") }.tag(Tab.voice)
+                    PhoneSettings().tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(Tab.settings)
+                }
+                .overlay(alignment: .top) { ConnectionBanner() }
+                .transition(.opacity)
+            }
+        }
+        .animation(PhoneTheme.spring, value: model.pairing == nil)
+    }
+}
+
+/// A slim banner while the Mac can't be reached; it goes away by itself when the connection comes back.
+struct ConnectionBanner: View {
     @Environment(PhoneModel.self) private var model
     var body: some View {
-        if model.pairing == nil { PairView() } else { ConversationsView() }
+        Group {
+            if case .offline = model.link {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.mini).tint(.white)
+                    Text(model.retryIn.map { "Can't reach your Mac. Retrying in \($0) s" } ?? "Reconnecting to your Mac…").font(.caption.weight(.medium))
+                    Spacer()
+                    Button("Retry") { Task { await model.connect() } }.font(.caption.bold())
+                }
+                .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8)
+                .background(PhoneTheme.waiting.opacity(0.92), in: Capsule())
+                .padding(.horizontal, 12).padding(.top, 2)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(PhoneTheme.spring, value: model.link)
     }
 }
 
@@ -33,7 +84,7 @@ struct PairView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("On your Mac, open ArjunOS → Settings → Remote access, switch it on and choose **Pair a phone**. Then scan the code, or paste the link.")
+                    Text("On your Mac, open ArjunOS → Settings → Remote access, switch it on and click **Show pairing code**. Then scan the code, or paste the link. For use away from home, pick the Tailscale address first.")
                 }
                 if DataScannerViewController.isSupported {
                     Button { scanning = true } label: { Label("Scan the pairing code", systemImage: "qrcode.viewfinder") }
@@ -45,6 +96,7 @@ struct PairView: View {
                 if let e = model.error { Section { Text(e).foregroundStyle(.red) } }
                 Section { Text("Works on the same Wi-Fi as the Mac, or anywhere with Tailscale on both. Nothing goes through the cloud.").font(.footnote).foregroundStyle(.secondary) }
             }
+            .scrollContentBackground(.hidden).background(PhoneTheme.window.ignoresSafeArea())
             .navigationTitle("Pair with your Mac")
             .sheet(isPresented: $scanning) {
                 QRScanner { found in scanning = false; connect(found) }.ignoresSafeArea()
@@ -77,49 +129,80 @@ struct QRScanner: UIViewControllerRepresentable {
 
 struct ConversationsView: View {
     @Environment(PhoneModel.self) private var model
+    @Binding var openChat: UUID?
     @State private var path: [UUID] = []
-    @State private var showSettings = false
+    @State private var search = ""
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                ForEach(model.conversations) { c in
+                ForEach(filtered) { c in
                     NavigationLink(value: c.id) {
-                        VStack(alignment: .leading) { Text(c.title).lineLimit(1); Text(c.updatedAt.formatted(.relative(presentation: .named))).font(.caption).foregroundStyle(.secondary) }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(c.title).lineLimit(1).foregroundStyle(PhoneTheme.text)
+                            Text(c.updatedAt.formatted(.relative(presentation: .named))).font(.caption).foregroundStyle(PhoneTheme.muted)
+                        }
                     }
+                    .listRowBackground(PhoneTheme.surface)
                     .swipeActions { Button("Delete", role: .destructive) { model.delete(c) } }
                 }
-                if model.conversations.isEmpty { Text("No chats yet. Start one with the pencil button.").foregroundStyle(.secondary) }
+                if model.conversations.isEmpty { Text("No chats yet. Start one with the pencil button.").foregroundStyle(.secondary).listRowBackground(PhoneTheme.surface) }
             }
-            .navigationTitle("ArjunOS")
+            .scrollContentBackground(.hidden).background(PhoneTheme.window.ignoresSafeArea())
+            .searchable(text: $search, prompt: "Search chats")
+            .navigationTitle("Chats")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { showSettings = true } label: { Image(systemName: "gearshape") } }
-                ToolbarItem(placement: .topBarTrailing) { Button { model.newConversation(); path = [model.current.id] } label: { Image(systemName: "square.and.pencil") } }
+                ToolbarItem(placement: .topBarTrailing) { Button { model.newConversation(); path = [model.current.id] } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New chat") }
             }
             .navigationDestination(for: UUID.self) { id in
                 ChatView().onAppear { if model.current.id != id, let c = model.conversations.first(where: { $0.id == id }) { model.open(c) } }
             }
             .refreshable { await model.connect() }
-            .task { await model.connect() }
-            .sheet(isPresented: $showSettings) { PhoneSettings() }
+            .onChange(of: openChat, initial: true) { _, id in if let id { path = [id]; openChat = nil } }
         }
+    }
+    private var filtered: [Conversation] {
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty ? model.conversations : model.conversations.filter { $0.title.lowercased().contains(q) }
     }
 }
 
 struct PhoneSettings: View {
     @Environment(PhoneModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
+    @State private var showVoice = false
+    @State private var showHelp = false
+    @State private var confirmUnpair = false
     var body: some View {
         NavigationStack {
             Form {
                 Section("Mac") {
-                    LabeledContent("Address", value: model.pairing.map { "\($0.host):\($0.port)" } ?? "—")
-                    LabeledContent("This phone", value: model.macName ?? "not connected")
+                    HStack { StatusDot(kind: model.link.dot); Text(model.link.title) }
+                    LabeledContent("Mac", value: model.status?.mac ?? "–")
+                    LabeledContent("Address", value: model.pairing.map { "\($0.host):\($0.port)" } ?? "–")
+                    LabeledContent("This iPhone", value: model.macName ?? "not connected")
+                    if let v = model.status?.version { LabeledContent("ArjunOS on the Mac", value: v) }
                     Button("Check connection") { Task { await model.connect() } }
+                    Button("Connection help and Tailscale") { showHelp = true }
                 }
-                if let e = model.error { Section { Text(e).foregroundStyle(.red) } }
-                Section { Button("Unpair this iPhone", role: .destructive) { model.unpair(); dismiss() } }
+                Section {
+                    Button("Voice settings") { showVoice = true }
+                } header: { Text("Voice") }
+                Section {
+                    LabeledContent("Agents and activity", value: model.status?.shareActivity == true ? "Shared" : "Not shared")
+                } header: { Text("From the Mac") } footer: {
+                    Text("To see your agents, running crews and reminders here, turn on Show my agents and activity on paired phones in the Mac's Settings → Remote access.")
+                }
+                if let e = model.error { Section { Text(e).foregroundStyle(PhoneTheme.bad) } }
+                Section {
+                    Button("Unpair this iPhone", role: .destructive) { confirmUnpair = true }
+                } footer: { Text("Your chats stay on this iPhone.") }
             }
-            .navigationTitle("Settings").toolbar { Button("Done") { dismiss() } }
+            .scrollContentBackground(.hidden).background(PhoneTheme.window.ignoresSafeArea())
+            .navigationTitle("Settings")
+            .sheet(isPresented: $showVoice) { VoiceSettingsView() }
+            .sheet(isPresented: $showHelp) { TailscaleHelpView() }
+            .confirmationDialog("Unpair this iPhone?", isPresented: $confirmUnpair, titleVisibility: .visible) {
+                Button("Unpair", role: .destructive) { model.unpair() }
+            } message: { Text("You'll need a new pairing code from the Mac to connect again.") }
         }
     }
 }
@@ -128,44 +211,121 @@ struct PhoneSettings: View {
 
 struct ChatView: View {
     @Environment(PhoneModel.self) private var model
+    @Environment(VoiceController.self) private var speaker
     @State private var draft = ""
     @State private var voice = VoiceNote()
+    @State private var showModels = false
+    @FocusState private var focused: Bool
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
+                        if model.current.messages.isEmpty { empty }
                         ForEach(model.current.messages) { m in
-                            Text(LocalizedStringKey(m.content.isEmpty ? "…" : m.content)).textSelection(.enabled).padding(10)
-                                .background(m.role == "user" ? Color.blue.opacity(0.3) : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-                                .frame(maxWidth: .infinity, alignment: m.role == "user" ? .trailing : .leading).id(m.id)
+                            Bubble(message: m, streaming: model.streaming && m.id == model.current.messages.last?.id) { speaker.speak(m.content) }
+                                .id(m.id)
+                                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
                         }
-                    }.padding()
+                    }
+                    .padding()
+                    .animation(PhoneTheme.spring, value: model.current.messages.count)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.current.messages.last?.content) { _, _ in if let id = model.current.messages.last?.id { proxy.scrollTo(id, anchor: .bottom) } }
             }
-            if let e = model.error { Text(e).font(.footnote).foregroundStyle(.red).padding(.horizontal) }
-            HStack(alignment: .bottom, spacing: 8) {
-                Button { Task { await voice.toggle { text in draft = draft.isEmpty ? text : draft + " " + text } } } label: {
-                    Image(systemName: voice.recording ? "stop.circle.fill" : "mic.circle").font(.title2).foregroundStyle(voice.recording ? .red : .secondary)
-                }
-                TextField("Message", text: $draft, axis: .vertical).lineLimit(1...6).padding(8)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                if model.streaming { Button { model.stop() } label: { Image(systemName: "stop.fill").font(.title2) } }
-                else { Button { model.send(draft); draft = "" } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }.disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty) }
-            }
-            .padding()
-            if let e = voice.error { Text(e).font(.footnote).foregroundStyle(.orange).padding(.bottom, 6) }
+            if let e = model.error { Text(e).font(.footnote).foregroundStyle(PhoneTheme.bad).padding(.horizontal) }
+            composer
+            if let e = voice.error { Text(e).font(.footnote).foregroundStyle(PhoneTheme.warn).padding(.bottom, 6) }
         }
+        .background(PhoneTheme.window.ignoresSafeArea())
         .navigationTitle(model.current.title).navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Menu {
-                ForEach(model.models) { m in
-                    Button { model.modelRef = m.ref } label: { if model.modelRef == m.ref { Label(m.id, systemImage: "checkmark") } else { Text(m.id + (m.local ? "" : " (cloud)")) } }
+            Button { showModels = true } label: {
+                HStack(spacing: 4) {
+                    StatusDot(kind: model.link.dot)
+                    Text(model.activeAgent?.name ?? model.activeModel?.id ?? "Model").lineLimit(1).font(.subheadline)
+                    Image(systemName: "chevron.down").font(.caption2)
                 }
-                if model.models.isEmpty { Text("No models: is Ollama running on the Mac?") }
-            } label: { Label(model.modelRef.map { String($0.split(separator: "|").last ?? "") } ?? "Model", systemImage: "cpu").labelStyle(.titleAndIcon).lineLimit(1) }
+            }
         }
+        .sheet(isPresented: $showModels) { ModelPicker().presentationDetents([.medium, .large]) }
+    }
+
+    private var empty: some View {
+        VStack(spacing: 10) {
+            VoiceOrb(phase: .idle, level: 0, size: 90)
+            Text("Ask ArjunOS anything").font(.headline).foregroundStyle(PhoneTheme.text)
+            Text("Answers come from \(model.activeModel?.id ?? "your Mac's models")\(model.activeAgent.map { " as \($0.name)" } ?? "").").font(.footnote).foregroundStyle(PhoneTheme.muted).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity).padding(.top, 60)
+    }
+
+    private var composer: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            Button { Task { await voice.toggle { text in draft = draft.isEmpty ? text : draft + " " + text } } } label: {
+                Image(systemName: voice.recording ? "stop.circle.fill" : "mic.circle").font(.title2).foregroundStyle(voice.recording ? PhoneTheme.bad : PhoneTheme.muted)
+                    .symbolEffect(.pulse, isActive: voice.recording)
+            }
+            .accessibilityLabel(voice.recording ? "Stop dictation" : "Dictate")
+            TextField("Message", text: $draft, axis: .vertical).lineLimit(1...6).padding(.horizontal, 12).padding(.vertical, 9)
+                .background(PhoneTheme.raised, in: RoundedRectangle(cornerRadius: 18)).focused($focused)
+            if model.streaming {
+                Button { model.stop() } label: { Image(systemName: "stop.circle.fill").font(.title).foregroundStyle(PhoneTheme.text) }.accessibilityLabel("Stop answer")
+            } else {
+                Button { UIImpactFeedbackGenerator(style: .light).impactOccurred(); model.send(draft); draft = "" } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.title).foregroundStyle(canSend ? PhoneTheme.accent : PhoneTheme.muted)
+                }
+                .disabled(!canSend).accessibilityLabel("Send")
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(PhoneTheme.surface.opacity(0.9))
+        .overlay(alignment: .top) { Rectangle().fill(PhoneTheme.hairline).frame(height: 1) }
+    }
+    private var canSend: Bool { !draft.trimmingCharacters(in: .whitespaces).isEmpty }
+}
+
+/// One message, styled like the Mac's chat: your words in a tinted bubble on the right, answers full-width on the left.
+struct Bubble: View {
+    let message: ChatMessage
+    var streaming: Bool
+    var speak: () -> Void
+    var body: some View {
+        let mine = message.role == "user"
+        VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
+            if message.content.isEmpty && streaming { TypingDots().padding(12).background(PhoneTheme.surface, in: RoundedRectangle(cornerRadius: 16)) }
+            else {
+                Text(LocalizedStringKey(message.content)).textSelection(.enabled).foregroundStyle(PhoneTheme.text)
+                    .padding(.horizontal, mine ? 12 : 2).padding(.vertical, mine ? 9 : 2)
+                    .background(mine ? PhoneTheme.user : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .contextMenu {
+                        Button { UIPasteboard.general.string = message.content } label: { Label("Copy", systemImage: "doc.on.doc") }
+                        if !mine { Button(action: speak) { Label("Read aloud", systemImage: "speaker.wave.2") } }
+                    }
+            }
+            if !mine, let m = message.model, !streaming {
+                Text(m.split(separator: "|").last.map(String.init) ?? m).font(.caption2).foregroundStyle(PhoneTheme.muted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+        .padding(mine ? .leading : .trailing, mine ? 40 : 0)
+    }
+}
+
+/// Three dots while the first words of an answer are on their way (animates only while shown).
+struct TypingDots: View {
+    var body: some View {
+        TimelineView(.animation) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle().fill(PhoneTheme.muted).frame(width: 7, height: 7)
+                        .opacity(0.35 + 0.65 * max(0, sin(t * 5 - Double(i) * 0.7)))
+                }
+            }
+        }
+        .accessibilityLabel("Thinking")
     }
 }
 

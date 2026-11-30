@@ -100,8 +100,8 @@ export default function Home() {
           <p className="mt-5 text-gray-400">
             ArjunOS is a real macOS application. The chat core, safety layer,
             memory, MCP, web search, file reading and the interface have been
-            run on a Mac. Voice, scheduling, plugins, a setup wizard and cloud
-            providers are not built yet — and the website will say so honestly.
+            run on a Mac, and a setup wizard gets a fresh Mac ready on first launch.
+            Anything not built yet is marked that way here, honestly.
           </p>
         </div>
       </Section>

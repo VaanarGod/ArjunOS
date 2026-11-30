@@ -102,7 +102,7 @@ struct KnowledgeSourcesPage: View {
                 ContextWindowNote()
             }
             SettingsGroup("Check") {
-                SettingRow("Can ArjunOS read the sources you chose?") {
+                SettingRow("Can \(AppName.current) read the sources you chose?") {
                     HStack { if checking { ProgressView().controlSize(.small) }
                         Button("Check sources") { Task { await check() } }.buttonStyle(GlassButtonStyle()).disabled(checking) }
                 }

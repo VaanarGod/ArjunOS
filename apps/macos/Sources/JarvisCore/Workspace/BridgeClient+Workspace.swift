@@ -82,35 +82,6 @@ extension BridgeClient {
         }
     }
 
-    // MARK: Personas
-    public func personas() async throws -> PersonaList { try await get("/v1/personas") }
-    struct ActiveBody: Encodable { var id: String? 
-        func encode(to e: Encoder) throws { var c = e.container(keyedBy: K.self); try c.encode(id, forKey: .id) }   // send null explicitly
-        enum K: String, CodingKey { case id }
-    }
-    struct ActiveResult: Decodable { var active: String? }
-    public func setActivePersona(_ id: String?) async throws { let _: ActiveResult = try await send("PUT", "/v1/personas/active", body: ActiveBody(id: id)) }
-    public struct PersonaBody: Encodable, Sendable {
-        public var id: String?; public var name: String; public var systemPrompt: String; public var temperature: Double; public var maxTokens: Int
-        public var personaMemorySchema: String
-        public init(id: String?, name: String, systemPrompt: String, temperature: Double, maxTokens: Int, personaMemorySchema: String = "general") {
-            self.id = id; self.name = name; self.systemPrompt = systemPrompt; self.temperature = temperature; self.maxTokens = maxTokens
-            self.personaMemorySchema = personaMemorySchema
-        }
-    }
-    @discardableResult public func savePersona(_ p: PersonaBody) async throws -> PersonaRecord { try await send("POST", "/v1/personas", body: p) }
-    struct PDeleted: Decodable { var deleted: String }
-    public func deletePersona(_ id: String) async throws { let _: PDeleted = try await send("DELETE", "/v1/personas/\(Self.pathSafe(id))") }
-    struct PCleared: Decodable { var cleared: String }
-    public func clearPersonaMemory(_ id: String) async throws { let _: PCleared = try await send("DELETE", "/v1/personas/\(Self.pathSafe(id))/memory") }
-    struct ExpandBody: Encodable { var model: String; var name: String; var notes: String }
-    struct ExpandResult: Decodable { var prompt: String }
-    public func expandPersona(model: String, name: String, notes: String) async throws -> String {
-        (try await send("POST", "/v1/personas/expand", body: ExpandBody(model: model, name: name, notes: notes), as: ExpandResult.self)).prompt
-    }
-    struct GroupsBody: Codable { var groups: [GroupPreset] }
-    public func saveGroupPresets(_ groups: [GroupPreset]) async throws { let _: GroupsBody = try await send("PUT", "/v1/personas/groups", body: GroupsBody(groups: groups)) }
-
     // MARK: Group chat / debate
     struct GroupBody: Encodable { var participants: [GroupParticipant]; var transcript: [GroupTurn]; var mode: String; var rounds: Int; var conclude: Bool }
     public func groupStream(participants: [GroupParticipant], transcript: [GroupTurn], mode: String, rounds: Int, conclude: Bool) throws -> AsyncThrowingStream<GroupEvent, Error> {
@@ -278,7 +249,10 @@ extension BridgeClient {
     public func saveMailAccount(_ b: MailAccountBody) async throws -> MailAccount { try await send("PUT", "/v1/mail/account", body: b) }
     public func forgetMailAccount() async throws { let _: MailOK = try await send("DELETE", "/v1/mail/account") }
     public func testMailAccount() async throws -> MailTestResult { try await send("POST", "/v1/mail/account/test") }
-    public func mailMessages(limit: Int = 40) async throws -> [MailSummary] { (try await get("/v1/mail/messages?limit=\(limit)", as: MailList.self)).messages }
+    /// fresh=false lets the bridge reuse the inbox it fetched in the last minute instead of a new trip to the mail server.
+    public func mailMessages(limit: Int = 40, fresh: Bool = true) async throws -> [MailSummary] {
+        (try await get("/v1/mail/messages?limit=\(limit)&fresh=\(fresh)", as: MailList.self)).messages
+    }
     public func mailMessage(_ uid: String) async throws -> MailMessage { try await get("/v1/mail/messages/\(Self.pathSafe(uid))") }
     public func setMailFlag(_ uid: String, flag: String, on: Bool) async throws {
         let _: MailOK = try await send("POST", "/v1/mail/messages/\(Self.pathSafe(uid))/flag", body: MailFlag(flag: flag, on: on))
@@ -302,12 +276,12 @@ extension BridgeClient {
 
 // MARK: Remote access (Odysseus companion port)
 extension BridgeClient {
-    struct CompanionConfig: Encodable { var enabled: Bool; var port: Int? }
+    struct CompanionConfig: Encodable { var enabled: Bool; var port: Int?; var shareActivity: Bool? }
     struct CompanionPairBody: Encodable { var name: String; var host: String? }
     struct CompanionRemoved: Decodable { var removed: String }
     public func companionStatus() async throws -> CompanionStatus { try await get("/v1/companion") }
-    public func setCompanion(enabled: Bool, port: Int? = nil) async throws -> CompanionStatus {
-        try await send("PUT", "/v1/companion", body: CompanionConfig(enabled: enabled, port: port))
+    public func setCompanion(enabled: Bool, port: Int? = nil, shareActivity: Bool? = nil) async throws -> CompanionStatus {
+        try await send("PUT", "/v1/companion", body: CompanionConfig(enabled: enabled, port: port, shareActivity: shareActivity))
     }
     public func pairCompanion(name: String, host: String?) async throws -> CompanionPairing {
         try await send("POST", "/v1/companion/pair", body: CompanionPairBody(name: name, host: host))

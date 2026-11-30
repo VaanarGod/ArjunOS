@@ -123,10 +123,31 @@ public struct ChatMessage: Codable, Sendable, Equatable, Identifiable {
     public var createdAt: Date = Date()
     public var activity: [MessageActivity]?      // optional so conversations saved by older builds still load
     public var attachments: [Attachment]?        // files the user attached to this message
+    /// Answer speed: tokens per second while the answer was being written (nil = unknown). `speedEstimated` = counted from characters.
+    public var tokensPerSecond: Double?
+    public var speedEstimated: Bool?
     public init(role: String, content: String, model: String? = nil) {
         self.role = role; self.content = content; self.model = model
     }
-    enum CodingKeys: String, CodingKey { case id, role, content, model, createdAt, activity, attachments }
+    enum CodingKeys: String, CodingKey { case id, role, content, model, createdAt, activity, attachments, tokensPerSecond, speedEstimated }
+
+    /// "42.3 tok/s", "≈ 40 tok/s" when estimated, nil when unknown.
+    public var speedLabel: String? {
+        guard let t = tokensPerSecond, t.isFinite, t > 0 else { return nil }
+        let n = t >= 100 ? String(format: "%.0f", t) : String(format: "%.1f", t)
+        return (speedEstimated == true ? "≈ " : "") + n + " tok/s"
+    }
+
+    /// Tokens per second from the time between the first and last piece of text. Uses the engine's token count when it gave one,
+    /// else about 4 characters per token (marked as an estimate). nil when the answer was too short to time.
+    public static func speed(tokens: Int?, characters: Int, first: Date?, last: Date?) -> (Double, Bool)? {
+        guard let first, let last else { return nil }
+        let secs = last.timeIntervalSince(first)
+        guard secs >= 0.2 else { return nil }
+        if let tokens, tokens > 1 { return (Double(tokens - 1) / secs, false) }       // the first token arrives at `first`
+        guard characters >= 40 else { return nil }
+        return (Double(characters) / 4 / secs, true)
+    }
 }
 
 public struct SearchResultItem: Codable, Sendable, Equatable, Hashable {
@@ -261,6 +282,7 @@ public struct MCPServer: Codable, Sendable, Equatable, Identifiable {
 public struct AppSettings: Codable, Sendable, Equatable {
     public var webSearchMode: String             // off | keyword | auto
     public var webSearchConsented: Bool
+    public var youtubeConsented: Bool?            // a pasted YouTube link may fetch that video's captions (nil from older bridges)
     public var webSearchMaxResults: Int
     public var memoryAutoInject: Bool
     public var attachmentContextChars: Int

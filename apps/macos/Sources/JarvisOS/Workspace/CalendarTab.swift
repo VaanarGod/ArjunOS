@@ -263,7 +263,7 @@ struct CalendarTab: View {
                     WorkspaceCard {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Use your Mac's Calendar and Reminders").font(.headline)
-                            Text("ArjunOS reads and adds events and reminders in the Calendar and Reminders apps, so they stay in sync with your iPhone through iCloud. Nothing leaves this Mac unless you pick a hosted model for quick add and allowed sharing personal context.")
+                            Text("\(AppName.current) reads and adds events and reminders in the Calendar and Reminders apps, so they stay in sync with your iPhone through iCloud. Nothing leaves this Mac unless you pick a hosted model for quick add and allowed sharing personal context.")
                                 .foregroundStyle(.secondary)
                             if cm.asked {
                                 SettingStatus(text: "Access was turned off. Turn on ArjunOS under System Settings → Privacy & Security → Calendars and Reminders.", kind: .warning)

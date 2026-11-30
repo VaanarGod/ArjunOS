@@ -52,7 +52,7 @@ extension BridgeClient {
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         req.setValue(Self.pathSafe(name), forHTTPHeaderField: "X-Filename")
         let (body, resp): (Data, URLResponse)
-        do { (body, resp) = try await session.data(for: req) } catch { throw BridgeError.transport(error.localizedDescription) }
+        do { (body, resp) = try await session.data(for: req) } catch { throw BridgeClient.bridgeError(error) }
         guard let http = resp as? HTTPURLResponse else { throw BridgeError.transport("non-HTTP response") }
         guard (200..<300).contains(http.statusCode) else {
             let msg = (try? JSONSerialization.jsonObject(with: body) as? [String: Any]).flatMap { ($0["detail"] ?? $0["error"]) as? String } ?? "request failed"
@@ -127,23 +127,28 @@ extension BridgeClient {
         guard (200..<300).contains(http.statusCode) else { throw Self.httpError(body, http) }
         do { return try decoder.decode(TranscriptResult.self, from: body) } catch { throw BridgeError.decoding(String(describing: error)) }
     }
-    struct SpeakBody: Encodable { var text: String }
-    /// WAV audio of `text` in the installed Piper voice.
-    public func speak(_ text: String) async throws -> Data {
-        let req = makeRequest("/v1/voice/speak", method: "POST", body: try encoder.encode(SpeakBody(text: text)), timeout: 180)
+    struct SpeakBody: Encodable { var text: String; var voice: String? }
+    /// WAV audio of `text` in the active local voice (Kokoro or Piper); `voice` tries that Kokoro voice instead (a preview).
+    public func speak(_ text: String, voice: String? = nil) async throws -> Data {
+        let req = makeRequest("/v1/voice/speak", method: "POST", body: try encoder.encode(SpeakBody(text: text, voice: voice)), timeout: 180)
         let (body, http) = try await rawSend(req)
         guard (200..<300).contains(http.statusCode) else { throw Self.httpError(body, http) }
         return body
     }
-    struct VoiceSettingsBody: Encodable { var voiceStt: String?; var voiceTts: String?; var voiceSpeakReplies: Bool? }
+    struct VoiceSettingsBody: Encodable {
+        var voiceStt: String?; var voiceTts: String?; var voiceSpeakReplies: Bool?; var voiceWhisperModel: String?
+        var voiceKokoroVoice: String?; var voiceKokoroList: [String]?
+    }
     @discardableResult
-    public func updateVoiceSettings(stt: String? = nil, tts: String? = nil, speakReplies: Bool? = nil) async throws -> AppSettings {
-        try await send("PUT", "/v1/settings", body: VoiceSettingsBody(voiceStt: stt, voiceTts: tts, voiceSpeakReplies: speakReplies))
+    public func updateVoiceSettings(stt: String? = nil, tts: String? = nil, speakReplies: Bool? = nil, whisperModel: String? = nil,
+                                    kokoroVoice: String? = nil, kokoroList: [String]? = nil) async throws -> AppSettings {
+        try await send("PUT", "/v1/settings", body: VoiceSettingsBody(voiceStt: stt, voiceTts: tts, voiceSpeakReplies: speakReplies, voiceWhisperModel: whisperModel,
+                                                                     voiceKokoroVoice: kokoroVoice, voiceKokoroList: kokoroList))
     }
 
     private func rawSend(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (body, resp): (Data, URLResponse)
-        do { (body, resp) = try await session.data(for: req) } catch { throw BridgeError.transport(error.localizedDescription) }
+        do { (body, resp) = try await session.data(for: req) } catch { throw BridgeClient.bridgeError(error) }
         guard let http = resp as? HTTPURLResponse else { throw BridgeError.transport("non-HTTP response") }
         return (body, http)
     }

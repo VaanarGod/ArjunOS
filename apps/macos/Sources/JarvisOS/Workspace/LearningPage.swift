@@ -49,7 +49,7 @@ struct LearningSettingsPage: View {
                 }
                 SettingsGroup("Skill library") {
                     if learning.skills.isEmpty {
-                        SettingBlock { Text("No skills yet. They appear here as ArjunOS learns, or add your own.").font(.callout).foregroundStyle(.secondary) }
+                        SettingBlock { Text("No skills yet. They appear here as \(AppName.current) learns, or add your own.").font(.callout).foregroundStyle(.secondary) }
                     }
                     ForEach(learning.skills) { sk in
                         SettingRow(sk.description.isEmpty ? sk.name : sk.description, subtitle: subtitle(sk)) {

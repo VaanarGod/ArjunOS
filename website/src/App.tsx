@@ -14,6 +14,8 @@ const Documentation = lazy(() => import('./pages/Documentation'))
 const Changelog = lazy(() => import('./pages/Changelog'))
 const About = lazy(() => import('./pages/About'))
 const Ecosystem = lazy(() => import('./pages/Ecosystem'))
+const WhatsNew = lazy(() => import('./pages/WhatsNew'))
+const Setup = lazy(() => import('./pages/Setup'))
 
 function PageLoader() {
   return <div className="flex min-h-[60vh] items-center justify-center"><div className="h-10 w-10 animate-spin rounded-full border-2 border-cyan/30 border-t-cyan" /></div>
@@ -39,6 +41,8 @@ export default function App() {
                 <Route path="/product" element={<Product />} />
                 <Route path="/ecosystem" element={<Ecosystem />} />
                 <Route path="/download" element={<Download />} />
+                <Route path="/whats-new" element={<WhatsNew />} />
+                <Route path="/setup" element={<Setup />} />
                 <Route path="/docs" element={<Documentation />} />
                 <Route path="/changelog" element={<Changelog />} />
                 <Route path="/about" element={<About />} />

@@ -56,8 +56,14 @@ def chunk_text(text: str, size: int = CHUNK_CHARS) -> list:
     return [c for c in chunks if c.strip()]
 
 
-def select_excerpts(text: str, alloc: int, query: str) -> tuple:
-    """Return (text_within_alloc, excerpted). Relevance-ranked chunks, in document order; always tries to keep the opening."""
+_OVERVIEW = re.compile(r"\b(summar\w*|overview|tl;?dr|gist|recap|outline|key (?:points|ideas|takeaways)|main (?:points|ideas)|"
+                       r"what(?:'s| is) (?:it|this|the video) about|about this video|explain (?:it|this|the video))\b", re.I)
+
+
+def select_excerpts(text: str, alloc: int, query: str, *, spread: bool = False) -> tuple:
+    """Return (text_within_alloc, excerpted). Relevance-ranked chunks, in document order; always tries to keep the opening.
+    spread (long transcripts): relevance fills only part of the budget and the rest is sampled evenly across the whole text,
+    and an overview question ("summarize this") is answered from an even spread alone, so the model sees the full arc."""
     if len(text) <= alloc: return text, False
     chunks = chunk_text(text)
     chosen: set = set()
@@ -79,6 +85,14 @@ def select_excerpts(text: str, alloc: int, query: str) -> tuple:
             ranked = []
         finally: db.close()
     take(0)                                              # the beginning usually says what the document is
+    if spread:
+        if _OVERVIEW.search(query or ""): ranked = []
+        cap = alloc * 55 // 100
+        for i in ranked:
+            if used >= cap: break
+            take(i)
+        _spread(chunks, take, lambda: alloc - used)
+        ranked = ranked or [0]                            # the even spread replaces reading from the top
     for i in ranked: take(i)
     if not ranked:                                       # nothing to match on (e.g. "summarize this"): read from the top
         for i in range(1, len(chunks)):
@@ -89,6 +103,21 @@ def select_excerpts(text: str, alloc: int, query: str) -> tuple:
         if prev is not None and i != prev + 1: out.append(GAP)
         out.append(chunks[i]); out.append("\n\n"); prev = i
     return "".join(out).strip(), True
+
+
+def _spread(chunks: list, take, left) -> None:
+    """Take chunks evenly spaced across the text until the budget runs out (coarse pass first, then fills the gaps)."""
+    n = len(chunks)
+    if n < 2: return
+    avg = max(1, sum(len(c) for c in chunks) // n) + len(GAP)
+    want = max(1, left() // avg)
+    step = max(1.0, (n - 1) / max(1, want))
+    k = 0.0
+    while k < n and left() > 0:
+        take(int(k)); k += step
+    for i in range(n):
+        if left() <= 0: break
+        take(i)
 
 
 def build_attachment_context(messages: list, query: str, budget: int, *, vision: bool | None = None) -> AttachmentContext:
@@ -120,10 +149,13 @@ def build_attachment_context(messages: list, query: str, budget: int, *, vision:
         alloc[t[0]] = min(len(t[3]), share); remaining -= alloc[t[0]]
     blocks, uses = [], []
     for order_i, name, kind, text, note in texts:
-        body, excerpted = select_excerpts(text, alloc[order_i], query)
+        video = kind == "youtube"
+        body, excerpted = select_excerpts(text, alloc[order_i], query, spread=video)
         uses.append(FileUse(name, len(body), len(text), excerpted))
-        head = f'Attached file "{name}" ({kind})'
-        if excerpted: head += f" — EXCERPTS ONLY: about {len(body):,} of {len(text):,} characters shown, chosen for relevance to the question"
+        head = f'YouTube video transcript "{name}"' if video else f'Attached file "{name}" ({kind})'
+        if excerpted and video: head += (f" — EXCERPTS ONLY: about {len(body):,} of {len(text):,} characters shown, parts that match the question"
+                                         " plus passages spread across the whole video; [m:ss] marks where each part is said")
+        elif excerpted: head += f" — EXCERPTS ONLY: about {len(body):,} of {len(text):,} characters shown, chosen for relevance to the question"
         if note: head += f" — {note}"
         blocks.append(wrap_untrusted(f"file:{name}", head + "\n" + body))
     return AttachmentContext(blocks, uses, {k: tuple(v) for k, v in images_by_message.items()}, dropped, as_text, unread)

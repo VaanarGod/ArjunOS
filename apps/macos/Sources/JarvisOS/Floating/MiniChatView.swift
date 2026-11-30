@@ -13,13 +13,19 @@ struct MiniChatView: View {
     @State private var dropTargeted = false
     @State private var capturing = false
     @State private var captureError: String?
+    @AppStorage(UIDesign.storageKey) private var design = UIDesign.classic.rawValue          // Settings → Appearance; updates live
 
     private var petMode: Bool { controller.settings.displayMode.showsPet }
 
     var body: some View {
+        let dark = UIDesign(rawValue: design) == .dark
         ZStack {
-            VisualEffectBackground()
-            RadialGradient(colors: [Theme.accent.opacity(0.18), .clear], center: .topTrailing, startRadius: 0, endRadius: 360).allowsHitTesting(false)
+            if dark {
+                DarkPalette.window                                                                   // same flat graphite as the main window
+            } else {
+                VisualEffectBackground()
+                RadialGradient(colors: [Theme.accent.opacity(0.18), .clear], center: .topTrailing, startRadius: 0, endRadius: 360).allowsHitTesting(false)
+            }
             VStack(spacing: 0) {
                 header
                 Divider().opacity(0.25)
@@ -29,6 +35,9 @@ struct MiniChatView: View {
                 footer
             }
         }
+        .foregroundStyle(dark ? DarkPalette.text : Color.primary)
+        .tint(dark ? DarkPalette.accent : Theme.accent)
+        .environment(\.flatDesign, dark)
         .environment(\.openURL, OpenURLAction { url in model.openLink(url); return .handled })
         .preferredColorScheme(.dark)
         .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted, perform: handleDrop)

@@ -6,7 +6,7 @@ import asyncio
 from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from ...inference.base import ChatMessage, collect
+from ...inference.base import ChatMessage, collect, task_opts
 from .service import ResearchJobs
 
 REF = r"^[^|]{1,200}\|[^|]{1,300}$"
@@ -31,7 +31,7 @@ def router(ws) -> APIRouter:
 
         async def call(messages, *, temperature=0.3, max_tokens=4096, timeout=60):
             msgs = [ChatMessage(m["role"], str(m.get("content") or "")) for m in messages]
-            text, last = await asyncio.wait_for(collect(prov.chat_stream(model, msgs, temperature=temperature, max_tokens=max_tokens)), timeout)
+            text, last = await asyncio.wait_for(collect(prov.chat_stream(model, msgs, **task_opts(max_tokens, temperature=temperature))), timeout)
             if getattr(last, "error", None) and not text: raise RuntimeError(str(last.error))
             return text
         return call

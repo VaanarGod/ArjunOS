@@ -1,0 +1,16 @@
+{
+  "counts": {
+    "model": 1
+  },
+  "items": [
+    {
+      "in_use": false,
+      "kind": "model",
+      "name": "ggml base.en",
+      "path": "STATE/models/stt/ggml-base.en.bin",
+      "size": 1000,
+      "source": "ArjunOS"
+    }
+  ],
+  "total_bytes": 1000
+}

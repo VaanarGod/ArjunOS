@@ -19,26 +19,15 @@ struct Sidebar: View {
             NavRow(ns: pill, symbol: "globe", title: "Browser", selected: false, badge: model.browser.isOpen ? "open" : nil) { model.browser.toggle() }
             row(.crew)
             row(.agents)
-            DisclosureGroup(isExpanded: $showWork) {
-                ForEach(NavSection.workTools) { row($0) }
-            } label: {
-                Label("Work", systemImage: showWork ? "chevron.up" : "chevron.down").font(.callout).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12).padding(.vertical, 2)
-            .overlay(alignment: .trailing) {
-                if !showWork, NavSection.workTools.contains(model.selection) { Circle().fill(Theme.accent).frame(width: 6, height: 6).padding(.trailing, 28) }
-            }
+            // A plain button instead of DisclosureGroup: on macOS the group draws its own triangle,
+            // which doubled up with our chevron.
+            SidebarFold(title: "Work", open: $showWork,
+                        dot: !showWork && NavSection.workTools.contains(model.selection) ? Theme.accent : nil)
+            if showWork { ForEach(NavSection.workTools) { row($0) } }
             row(.memory)
             row(.knowledge)
-            DisclosureGroup(isExpanded: $showMore) {
-                ForEach(Self.more) { row($0) }
-            } label: {
-                Label("More", systemImage: showMore ? "chevron.up" : "chevron.down").font(.callout).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12).padding(.vertical, 2)
-            .overlay(alignment: .trailing) {
-                if !showMore && !model.approvals.isEmpty { Circle().fill(.orange).frame(width: 8, height: 8).padding(.trailing, 28) }
-            }
+            SidebarFold(title: "More", open: $showMore, dot: !showMore && !model.approvals.isEmpty ? .orange : nil)
+            if showMore { ForEach(Self.more) { row($0) } }
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -71,7 +60,6 @@ struct Sidebar: View {
         switch s {
         case .tasks: model.approvals.isEmpty ? nil : "\(model.approvals.count)"
         case .knowledge: model.vault.active ? "Obsidian" : nil
-        case .voice: "soon"
         default: nil
         }
     }
@@ -181,5 +169,30 @@ struct HistoryRow: View {
     private func export() {
         let p = NSSavePanel(); p.nameFieldStringValue = "\(conversation.title).md"
         if p.runModal() == .OK, let u = p.url { try? ConversationStore.exportMarkdown(model.fullConversation(conversation)).write(to: u, atomically: true, encoding: .utf8) }
+    }
+}
+
+/// A collapsible sidebar heading with exactly one chevron (shown on the right).
+private struct SidebarFold: View {
+    let title: String
+    @Binding var open: Bool
+    var dot: Color? = nil
+
+    var body: some View {
+        Button { withAnimation(Theme.snappy) { open.toggle() } } label: {
+            HStack(spacing: 8) {
+                // The chevron leads, so a narrow sidebar (icon rail) shows exactly one arrow in the icon column.
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                    .rotationEffect(.degrees(open ? 0 : -90)).frame(width: 16)
+                Text(title).font(.callout).lineLimit(1)
+                Spacer(minLength: 0)
+                if let dot { Circle().fill(dot).frame(width: 7, height: 7) }
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), \(open ? "expanded" : "collapsed")")
     }
 }

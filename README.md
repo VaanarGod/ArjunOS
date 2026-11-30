@@ -15,7 +15,7 @@ Native SwiftUI app · tested Python bridge · your models, your Mac, your data.
 
 </div>
 
-> **Status: early.** The chat core, safety layer, memory, MCP, web search, file reading, voice, routines, the agent studio and the interface are real and have been run on a Mac. Several newer parts are tested only against stand-ins (see the status doc), the app is signed ad hoc (not notarized), and there is no setup wizard yet. Read [`docs/implementation-status.md`](docs/implementation-status.md) before trusting any claim.
+> **Status: early.** The chat core, safety layer, memory, MCP, web search, file reading, voice, routines, the agent studio and the interface are real and have been run on a Mac. Several newer parts are tested only against stand-ins (see the status doc), and the app is signed ad hoc (not notarized). A first-run setup wizard installs the bridge's Python and packages from inside the app. Read [`docs/implementation-status.md`](docs/implementation-status.md) before trusting any claim.
 
 ---
 
@@ -24,9 +24,13 @@ Native SwiftUI app · tested Python bridge · your models, your Mac, your data.
 | | |
 |---|---|
 | 💬 **Local chat** | Streams from models you already run: Ollama, LM Studio, llama.cpp, vLLM, or any OpenAI-compatible server. Models are discovered automatically and a default is chosen for you. |
-| 👥 **Crew** | A boss model splits a job (for example, several PDFs) between small worker models, each with its own browser panel. Free RAM decides who is awake, or choose **boss sleeps, several workers at once**. |
+| 👥 **Crew** | A boss model splits a job (for example, several PDFs) between small worker models. A run reads like a chat thread: your job, the boss's plan, each worker's report, questions for you, the final answer. Free RAM decides who is awake, or choose **boss sleeps, several workers at once**. |
 | 🌐 **Built-in browser** | Tabs, downloads, popups, camera/mic prompts. Ask about the page you have open; it is read as the primary source. |
 | 🔎 **Web search** | DuckDuckGo, no key. Asks permission first; only a short query is ever sent, never your chat. |
+| ▶️ **YouTube videos** | Paste a YouTube link in the composer (or **+ → YouTube video…**) and its transcript is attached as a chip, so you can ask about the video. Asks once before contacting YouTube; works with small models (long transcripts are excerpted to fit). Switch: Settings → Web search. |
+| 📅 **Calendar and Apple Notes** | "Add lunch with Sam on Friday at 1", "what's on tomorrow?", "add milk to my shopping note": the model fills a short form, the app does the rest, so it works even on small models without tool calling (for example gemma3:4b). It can add events and create, add to and read notes; it can't edit or delete events yet. Switch: Settings → Files. |
+| 📄 **Doc pane** | A document beside the chat that you and the model write together. Opens .md, .txt, .docx and .rtf; Word and RTF files keep their formatting and are saved back in place (the first save keeps a copy of the original). |
+| 🎙️ **Voice** | Push-to-talk and a Voice screen. Speech to text with Whisper (pick a size from Base to Large v3), Parakeet or Apple's on-device recognizer; spoken replies with a Piper voice or the Mac's own voices. Every download asks first. |
 | 🧠 **Memory** | Say "remember …". Notes live in local SQLite (FTS5), are all listed when you open the screen, can be undone, and never store secrets. |
 | 🪪 **Profile** | Tell it what to call you (asked once at first launch), set how you like answers, and write your own standing instructions. Kept tiny on purpose, see [Profile](#profile). |
 | 🔌 **MCP tools** | One JSON file per server. See [`docs/mcp.md`](docs/mcp.md). |
@@ -43,7 +47,7 @@ Features borrowed from [Hermes Agent](https://github.com/NousResearch/hermes-age
 
 | | |
 |---|---|
-| 🧑‍💻 **Coding** | Panes running Claude Code, Codex, OpenCode, Aider or the built-in agent, each in its own git worktree, on a local model if you like. Review the diff, edit, commit, Apply or open a PR (each needs your approval). |
+| 🧑‍💻 **Coding** | Panes running Claude Code, Codex, OpenCode, Aider or the built-in agent, each in its own git worktree. The bridge side is in place, but the screen is hidden for now (it used to be a Crew tab). |
 | 🧑‍🔬 **Agents** | Specialist agents with their own chat, prompt, routines and saved outputs; an Outputs gallery; “Built for you” suggestions; a marketplace (catalog, Git URL or folder, always previewed); search across all past chats with export for fine-tuning; import from Claude Code, Codex, Cursor, OpenClaw and Hermes. |
 | 📝 **System prompt** | A strong default you can edit or reset (Settings → System prompt), project context files (AGENTS.md, CLAUDE.md, .hermes.md, .cursorrules) and a learned, editable profile. |
 | 🎙️ **Wake phrase** | Your own phrase and hands-free conversation, on-device only (Settings → Wake phrase). |
@@ -91,18 +95,26 @@ Settings has a list on the left and **one page per feature** on the right. Every
 | Assistant | **Profile** | What to call you, pronouns, language, time zone, answer style, your own instructions, and a live token meter. |
 | | **General** | The assistant's display name. |
 | | **Floating assistant** | Display mode, shortcut, screen sharing for the mini chat, pet look, size, opacity, position. |
-| Abilities | **Web search** | Permission, when to search (Automatic / When I ask / Never), results per search, a test button. |
+| Assistant | **Appearance**, **System prompt**, **Wake phrase** | Classic or Dark window design; the assistant's standing instructions and project files; your own wake phrase. |
+| Abilities | **Web search** | Permission, when to search (Automatic / When I ask / Never), results per search, a test button, and **YouTube videos** (read transcripts of pasted links). |
 | | **Browser** | Reading the open page, how much page text the model gets, OCR, links, clearing browsing data. |
-| | **Files** | Creating files, the workspace folder, how much attached-file text is read per answer. |
-| | **Terminal** | The command sandbox, Node status, a sandbox self-test. |
-| Knowledge | **Memory** | Whether saved memories are used in answers; jump to the Memory screen. |
-| | **Obsidian** | Vault folder and what the model may read or write. |
-| App | **Privacy** | Offline mode. |
-| | **Diagnostics** | Bridge status and restart, Python path, PDF support, state folder. |
+| | **Computer use** | Letting a local model operate the browser and, if you allow it, other Mac apps. |
+| | **Files** | Creating files, the workspace folder, how much attached-file text is read per answer, and **Calendar and Notes** (let the assistant add events and use Apple Notes). |
+| | **Terminal** | The command sandbox, Node status, a sandbox self-test, and where commands run (this Mac, Docker or SSH). |
+| Knowledge | **Memory & learning** | Whether saved memories are used, automatic learning, and the profile learned from your chats. |
+| | **Knowledge** | Your Obsidian vault, and which messages, notes and folders the personal knowledge base may read. |
+| App | **Cloud models & subscriptions**, **Remote access**, **WhatsApp** | Optional hosted models with your own key or subscription; the iPhone app; chatting from WhatsApp. All off until you set them up. |
+| | **Privacy**, **Downloads** | Offline mode; models and tools downloaded with your consent. |
+| | **Diagnostics & system** | Bridge status and restart, Python path, engines, logs, state folder, and **Run setup again**. |
+| | **About** | The app and bridge versions. |
+
+The Voice screen (sidebar → More → Voice) holds the speech settings, including the Whisper size.
 
 ## Crew
 
 Crew is the multi-model workspace. You give the **boss** a job; it hands each piece to a **worker**.
+
+The page reads like a chat thread. Type the job in the composer at the bottom, pick the boss (crown) and workers (people icon), and press **Start** (⌘Return). The gear holds memory, review and how the work is split. **Crew chats** opens past runs in a slide-over, and **Graph & panels** opens the agent graph and each agent's own chat, browser and terminal.
 
 1. Attach files (drag them in) and say what you want.
 2. The boss splits the work, one file per worker. Scanned pages go as pictures to a worker whose model can see them, and as text recognised on your Mac to any other worker.
@@ -110,9 +122,9 @@ Crew is the multi-model workspace. You give the **boss** a job; it hands each pi
 4. If a worker gets stuck the boss tries to fix it; if that fails, you choose to retry with new instructions or skip it.
 5. **Free RAM decides who is awake.** Plenty of memory: everyone runs together. Less: workers take turns. Very little: one model at a time.
 
-Pick the boss and worker models inside Crew. Workers default to the smallest installed model that can do the job.
+Workers default to the smallest installed model that can do the job.
 
-**How workers share memory** (Crew → Memory):
+**How workers share memory** (Crew → gear → Memory):
 
 | Choice | What happens |
 |---|---|
@@ -243,7 +255,7 @@ cd apps/macos/Web && npm test                # markdown / math renderer
 
 ## Roadmap
 
-Not built yet: notarized releases, the iPhone app in the App Store, a first-run setup wizard, and measured real-model quality for the newer agent features.
+Not built yet: notarized releases, the iPhone app in the App Store, editing or deleting calendar events from chat, and measured real-model quality for the newer agent features.
 
 ## License
 

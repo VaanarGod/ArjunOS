@@ -7,15 +7,58 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-30
+
 ### Added
+- Setup asks what to call your assistant; the name is used across the app and the assistant introduces itself by it (the app in Applications keeps its name and icon).
+- Optional Voice step in setup: speech input (Whisper) and spoken replies (Kokoro), with sizes shown first, pause, resume and skip.
+- Settings → Diagnostics → Run setup again goes through the whole setup; finished steps are skipped.
+- Answer speed (tokens per second) and a Read aloud button next to Regenerate.
+- Edit and Copy under your own messages in the Dark design (and a visible edit pencil in the Classic design).
+- Settings → Voice → Whisper on this Mac: lists every Whisper program, model, Python package and app found, with sizes and Show in Finder.
+- Settings → About → Update log.
+- Settings → About → Updates: check GitHub Releases for a newer version (by hand, or daily if you switch it on), download it with a SHA-256 check and open the disk image.
+- Calendar and Apple Notes from chat: add events, list what's on, create, add to and read notes. The model only fills a short form, so it works on small models without tool calling (such as gemma3:4b). Switch in Settings → Files. Events can't be edited or deleted yet.
+- YouTube transcripts in chat: paste a link (or + → YouTube video…) and the transcript is attached as a chip; asks once before contacting YouTube. Switch in Settings → Web search.
+- Doc pane: a document beside the chat that you and the model write together; opens .md, .txt, .docx and .rtf and saves Word/RTF back in place.
+- Whisper size picker on the Voice screen (Base to Large v3).
+- Mail renders real messages (MIME, quoted-printable, HTML with remote images off until you ask).
+- Marketing website.
+- First-run setup wizard: permissions, Python and the bridge's packages, safe to run again from Settings → Diagnostics.
+- One version number for every part of ArjunOS (`VERSION`, `scripts/version.sh`), this changelog, and Settings → About.
+- Setup wizard: resumes after a quit, downloads Ollama and the Qwen3.5 2B model with progress and pause, checks that everything really runs before finishing, keeps a setup log, and asks for Local network.
 - Computer use with CUA, one approved step at a time, and browser reading.
 - Agent studio: system prompt and project files, learned profile, coding panes in git worktrees, where commands run (this Mac, Docker or SSH), subscriptions through Claude Code or Codex, wake phrase.
 - Vision fallback: pictures go to models that can see; others get on-device text from the picture.
 - WhatsApp chat (off until set up).
 - iPhone companion app that pairs with the Mac over home Wi-Fi or Tailscale.
-- Marketing website.
-- First-run setup wizard: permissions, Python and the bridge's packages, safe to run again from Settings → Diagnostics.
-- One version number for every part of ArjunOS (`VERSION`, `scripts/version.sh`), this changelog, and Settings → About.
+- iPhone app upgrade: dashboard (connection, active model and agent, Mac services, activity, recent chats), Mac-style Dark design,
+  automatic reconnection, voice mode with an animated orb (push-to-talk, hands-free conversation, interrupt, Mac Whisper/Piper or
+  iPhone speech and voices), shared agents (instructions only, no tools), connection and Tailscale diagnostics.
+- Tailscale on the Mac: Settings → Tailscale shows status and tailnet devices, starts the Tailscale app when ArjunOS opens (never twice),
+  and runs a fixed set of commands that are shown first; connect, disconnect and quit ask for approval each time.
+- Remote access: "Show my agents and activity on paired phones" (off by default).
+
+### Fixed
+- The Dark design's "Go to or ask…" (⌘K) palette crashed the app when opened.
+
+### Changed
+- Setup buttons use the same glass style as the rest of the app.
+- The app is signed with a stable certificate when one is available, so macOS remembers its permissions across reinstalls.
+- Crew page redesigned as a chat thread: job, boss plan, worker report cards, questions and the final answer, with the composer at the bottom. Crew chats open as a slide-over; the graph and agent panels open in a sheet.
+- Short background jobs (Mail summaries, triage, research, calendar parsing, documents) turn off model "thinking" and cap the reply length, and Mail allows longer timeouts.
+- The app waits up to 180 s for the bridge (was 30 s) and says "still working" instead of "cannot reach".
+- Piper voices use sherpa-onnx v1.13.8 (2.x dropped what Piper needs); the app offers the runtime again.
+
+### Removed
+- Personas (sidebar entry, routes and persona picker).
+- Group and Coding tabs in Crew (the code is kept but not shown).
+- Browser row from the Work group in the Dark sidebar (the Classic sidebar keeps its Browser row).
+
+### Fixed
+- Mail "Summarize" failing with a 502 on thinking models.
+- Doubled disclosure arrows on Work and More in the Classic sidebar.
+- Spoken replies silently falling back to the Apple voice.
 
 ## [0.1.0] - 2026-11-11
 

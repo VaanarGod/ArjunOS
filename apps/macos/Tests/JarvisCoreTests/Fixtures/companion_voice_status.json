@@ -1,0 +1,10 @@
+{
+ "stt": {
+  "active": "whisper",
+  "mac_ready": true
+ },
+ "tts": {
+  "active": "apple",
+  "mac_ready": false
+ }
+}

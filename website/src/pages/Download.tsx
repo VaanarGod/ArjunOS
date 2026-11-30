@@ -1,4 +1,5 @@
 import Section from '../components/ui/Section'
+import { Link } from 'react-router-dom'
 import MagneticButton from '../components/ui/MagneticButton'
 import { Download, Github, Apple, Terminal, AlertTriangle, CheckCircle2, ExternalLink, ChevronDown } from 'lucide-react'
 import { APP_VERSION, MIN_MACOS, LICENSE, RELEASES_URL, DOWNLOAD_URL } from '../data/content'
@@ -50,7 +51,7 @@ export default function DownloadPage() {
           </div>
 
           <p className="mt-8 text-xs text-gray-500 max-w-lg mx-auto">
-            Ad-hoc signed for local use, not notarized. If macOS blocks it on another Mac, right-click the app → Open. 
+            Not notarized yet. If macOS blocks it, right-click the app → Open. On first launch the <Link to="/setup" className="text-cyan/70 hover:text-cyan">setup wizard</Link> installs the rest. 
             <br className="mt-2" />
             Direct link: <a href={DOWNLOAD_URL} className="text-cyan/70 hover:text-cyan font-mono">ArjunOS-{APP_VERSION}.dmg <ExternalLink size={10} className="inline" /></a>
           </p>

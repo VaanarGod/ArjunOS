@@ -53,6 +53,8 @@ Two things to know. The packaged app copies the bridge source into the bundle bu
 
 ## Unfinished or broken
 
+> **Update 2026-11-29:** this section is a snapshot from 27 Nov. Since then the Swift tests compile and pass (223), the app has been repackaged, and voice, routines, a setup wizard, a Knowledge sources settings page and cloud models exist. See [`implementation-status.md`](implementation-status.md).
+
 The biggest problems are the Swift tests not compiling and a stale packaged app. Sorted by how much they matter:
 
 | Issue | Evidence | Effect |

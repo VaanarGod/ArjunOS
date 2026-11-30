@@ -11,7 +11,7 @@ from .cloud.service import CloudService
 from .cloud import routes as cloud_routes
 from .learning.service import Learning
 from .learning import routes as learning_routes
-from .arena.personas import PersonaStore, system_prompt as persona_prompt, persona_memory_note, update_persona_memory
+from .arena.personas import PersonaStore          # built-in voices for group chat only; the Personas screen was removed
 from .arena.compare import CompareStore
 from .arena import routes as arena_routes
 from .research.service import ResearchJobs
@@ -25,7 +25,7 @@ from .mail.mailbox import Mailbox
 from .mail.service import MailAI
 from .mail import routes as mail_routes
 from .cloud.secrets import KeychainSecrets, FileSecrets
-import sys
+import asyncio, os, sys
 from .companion.service import Companion
 from .companion import routes as companion_routes
 from .calendar import routes as calendar_routes
@@ -61,6 +61,9 @@ class Workspace:
         self.mail = Mailbox(Path(state_dir), mail_secrets, offline=offline, **(mail_factories or {}))
         self.mail_ai = MailAI(Path(state_dir))
         self.companion = Companion(self, Path(state_dir))                 # remote access from paired phones; off by default
+        from .tailscale import Tailscale
+        self.tailscale = Tailscale(Path(state_dir), getattr(svc, "policy", None), audit=audit)   # fixed commands only; system-changing ones need approval
+        self._ts_task = None
 
     # provider lookup for "cloud:<id>" endpoint keys
     def provider(self, key: str):
@@ -74,7 +77,7 @@ class Workspace:
         if not is_cloud_key(key): return chat
         chat = replace(chat, computer=None, knowledge=None, obsidian=None)
         if not self.cloud.share_personal_context:
-            chat = replace(chat, profile=None, memory=_PrivateMemory(chat.memory))
+            chat = replace(chat, profile=None, memory=_PrivateMemory(chat.memory), apple=None)      # notes and calendar are personal
         return chat
 
     async def model_rows(self) -> list:
@@ -90,13 +93,7 @@ class Workspace:
     def turn(self, endpoint: str, stream, model: str, messages: list) -> "Turn":
         private = is_cloud_key(endpoint) and not self.cloud.share_personal_context
         msgs, used = self.learning.prepare(messages, allow_skills=not private)
-        persona = self.personas.active
-        if persona:                                                      # the switched-on persona speaks first in the system prompt
-            text = "\n\n".join(x for x in (persona_prompt(persona), persona_memory_note(persona)) if x)
-            if text:
-                if msgs and msgs[0].role == "system": msgs = [ChatMessage("system", text + "\n\n" + msgs[0].content), *msgs[1:]]
-                else: msgs = [ChatMessage("system", text), *msgs]
-        return Turn(self, stream, model, msgs, used, persona)
+        return Turn(self, stream, model, msgs, used)
 
     def install(self, app: FastAPI):
         app.include_router(cloud_routes.router(self.cloud))
@@ -108,6 +105,8 @@ class Workspace:
         app.include_router(documents_routes.router(self, self.documents))
         app.include_router(mail_routes.router(self))
         app.include_router(companion_routes.router(self.companion))
+        from . import tailscale as tailscale_mod
+        app.include_router(tailscale_mod.router(self.tailscale))
         app.include_router(calendar_routes.router(self))
 
     def audit(self, *, decision: str, target: str | None = None, detail: dict | None = None):
@@ -119,8 +118,15 @@ class Workspace:
     async def startup(self):
         try: await self.companion.startup()
         except Exception: pass
+        if os.environ.get("JARVIS_NO_TAILSCALE_AUTOSTART") != "1":        # opens the installed Tailscale app once, in the background
+            self._ts_task = asyncio.create_task(self._tailscale_autostart())
+
+    async def _tailscale_autostart(self):
+        try: await self.tailscale.autostart_now()
+        except Exception: pass
 
     async def close(self):
+        if self._ts_task and not self._ts_task.done(): self._ts_task.cancel()
         await self.companion.close()
         await self.research.close()
         await self.learning.close()
@@ -129,8 +135,8 @@ class Workspace:
 
 class Turn:
     """Watches one streamed reply, then hands it to background learning."""
-    def __init__(self, ws: Workspace, stream, model: str, messages: list, used: list, persona: dict | None = None):
-        self.ws, self.stream, self.model, self.messages, self.used, self.persona = ws, stream, model, messages, used, persona
+    def __init__(self, ws: Workspace, stream, model: str, messages: list, used: list):
+        self.ws, self.stream, self.model, self.messages, self.used = ws, stream, model, messages, used
         self.reply: list = []; self.tools: set = set(); self.failed = False
 
     def see(self, ev: dict):
@@ -142,9 +148,5 @@ class Turn:
 
     def finish(self):
         if self.failed: return
-        hook = None
-        if self.persona:
-            store, p = self.ws.personas, self.persona
-            async def hook(llm, plain): await update_persona_memory(store, p, llm, plain)
-        try: self.ws.learning.after_chat(self.stream, self.model, self.messages, "".join(self.reply), tool_count=len(self.tools), used=self.used, extra=hook)
+        try: self.ws.learning.after_chat(self.stream, self.model, self.messages, "".join(self.reply), tool_count=len(self.tools), used=self.used)
         except Exception: pass                                   # learning must never break a chat

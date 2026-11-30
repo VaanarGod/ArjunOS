@@ -130,6 +130,9 @@ async def test_archive_unpack_executables_and_path_checks(tmp_path):
     with zipfile.ZipFile(zb, "w") as z: z.writestr("/abs", "x")
     (tmp_path / "bad.zip").write_bytes(zb.getvalue())
     with pytest.raises(DownloadError): extract_archive(tmp_path / "bad.zip", tmp_path / "out2")
+    newer = Item("t.arc", "archive", "Tool", "test", "MIT", len(blob), url=url.replace("/v1/", "/v2/"), sha256=it.sha256, dest="tools/piper")
+    m2, _ = mgr(tmp_path, lambda r: httpx.Response(404), [newer])
+    assert not await m2.installed(newer)                                     # unpacked from an older pin: offered again
 
 
 async def test_ollama_pull_progress_and_delete(tmp_path):

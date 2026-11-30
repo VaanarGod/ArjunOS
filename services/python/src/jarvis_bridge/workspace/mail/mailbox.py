@@ -3,16 +3,19 @@
 # routes/email/email_routes.py (/list, /read, /draft, /send, /mark-read, /archive) for one IMAP/SMTP account.
 """One mail account over IMAP and SMTP. The password lives in the macOS Keychain; TLS is always on."""
 from __future__ import annotations
-import email, email.utils, html, imaplib, ipaddress, json, os, re, smtplib, socket, ssl
+import email, email.utils, html, imaplib, ipaddress, json, os, re, smtplib, socket, ssl, threading, time
 from datetime import datetime, timezone
 from email.mime.text import MIMEText
 from pathlib import Path
 from ...security.netguard import classify_ip, _resolve
 from .odysseus import _decode_header, _detect_drafts_folder, _detect_sent_folder
+from . import render
 
 KEY = "mail-password"
 MAX_LIST = 100
 MAX_FETCH_BYTES = 3_000_000
+PREVIEW_BYTES = 24_576          # headers + the start of the body: enough for a clean preview line
+LIST_TTL = 60                   # seconds a fetched inbox list is reused (tab switches, triage right after a refresh)
 
 
 class MailError(Exception):
@@ -39,7 +42,8 @@ def _decode_part(part) -> str:
 
 
 def extract_text(msg) -> str:
-    """Odysseus _extract_text: plain parts first, else the first HTML part with tags removed."""
+    """Odysseus _extract_text: plain parts first, else the first HTML part with tags removed. Kept for callers that pass a
+    parsed message; the mail views use render.parse."""
     def strip_html(t: str) -> str:
         t = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", "", t)
         t = re.sub(r"<br\s*/?>", "\n", t, flags=re.I); t = re.sub(r"</(?:p|div|li|tr|h[1-6])\s*>", "\n", t, flags=re.I)
@@ -71,6 +75,7 @@ class Mailbox:
         self.path = Path(state_dir) / "mail.json"; self.secrets = secrets; self.offline = offline
         self._imap_factory, self._smtp_factory, self._resolver = imap_factory, smtp_factory, resolver
         self.config = json.loads(self.path.read_text()) if self.path.exists() else {}
+        self._lists: dict[tuple, tuple[float, list]] = {}; self._lock = threading.Lock()
 
     # ---- account ----
     @property
@@ -121,27 +126,34 @@ class Mailbox:
         finally: self._close(conn)
 
     # ---- reading ----
-    def list(self, limit: int = 40, folder: str = "INBOX") -> list[dict]:
+    def list(self, limit: int = 40, folder: str = "INBOX", *, fresh: bool = True) -> list[dict]:
+        """Newest first. With fresh=False a list fetched in the last LIST_TTL seconds is reused instead of a new IMAP round trip."""
+        key = (folder, max(1, min(limit, MAX_LIST)))
+        if not fresh:
+            with self._lock: hit = self._lists.get(key)
+            if hit and time.monotonic() - hit[0] < LIST_TTL: return [dict(i) for i in hit[1]]
         conn = self._imap()
         try:
             st, _ = conn.select(_quote(folder), readonly=True)
             if st != "OK": raise MailError(404, f"No folder {folder}.")
             st, data = conn.uid("SEARCH", None, "ALL")
-            uids = (data[0] or b"").split()[-max(1, min(limit, MAX_LIST)):]
+            uids = (data[0] or b"").split()[-key[1]:]
             if not uids: return []
-            st, rows = conn.uid("FETCH", b",".join(uids).decode(), "(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.4000>)")
+            st, rows = conn.uid("FETCH", b",".join(uids).decode(), f"(UID FLAGS RFC822.SIZE BODY.PEEK[]<0.{PREVIEW_BYTES}>)")
             out = []
-            for meta, raw in _pairs(rows):
+            for meta, raw in _messages(rows):
                 m = re.search(rb"UID (\d+)", meta); flags = re.search(rb"FLAGS \(([^)]*)\)", meta)
                 if not m: continue
-                msg = email.message_from_bytes(raw)
-                snippet = _snippet(raw)
-                out.append({"uid": m.group(1).decode(), "from": _decode_header(msg.get("From")), "to": _decode_header(msg.get("To")),
-                            "subject": _decode_header(msg.get("Subject")) or "(no subject)", "date": _iso(msg.get("Date")),
-                            "message_id": (msg.get("Message-ID") or "").strip(), "unread": b"\\Seen" not in (flags.group(1) if flags else b""),
-                            "flagged": b"\\Flagged" in (flags.group(1) if flags else b""), "snippet": snippet,
-                            "headers": "\n".join(f"{k}: {v}" for k, v in msg.items() if k.lower() in ("list-unsubscribe", "list-id", "precedence"))})
-            return list(reversed(out))
+                fl = flags.group(1) if flags else b""
+                try: p = render.parse(raw, full=False)
+                except Exception: continue
+                out.append({"uid": m.group(1).decode(), "from": p["from"], "from_name": p["from_name"], "from_email": p["from_email"],
+                            "to": p["to"], "subject": p["subject"] or "(no subject)", "date": _iso(p["date"]),
+                            "message_id": p["message_id"], "unread": b"\\Seen" not in fl, "flagged": b"\\Flagged" in fl,
+                            "snippet": p["snippet"], "has_attachments": p["has_attachments"], "headers": p["headers"]})
+            out.sort(key=lambda i: int(i["uid"]), reverse=True)
+            with self._lock: self._lists[key] = (time.monotonic(), [dict(i) for i in out])
+            return out
         finally: self._close(conn)
 
     def read(self, uid: str, folder: str = "INBOX") -> dict:
@@ -150,14 +162,13 @@ class Mailbox:
         try:
             conn.select(_quote(folder), readonly=True)
             st, rows = conn.uid("FETCH", uid, "(UID FLAGS BODY.PEEK[])")
-            pairs = list(_pairs(rows))
-            if st != "OK" or not pairs: raise MailError(404, "No such message.")
-            raw = pairs[0][1][:MAX_FETCH_BYTES]
-            msg = email.message_from_bytes(raw)
-            return {"uid": uid, "from": _decode_header(msg.get("From")), "to": _decode_header(msg.get("To")), "cc": _decode_header(msg.get("Cc")),
-                    "subject": _decode_header(msg.get("Subject")) or "(no subject)", "date": _iso(msg.get("Date")),
-                    "message_id": (msg.get("Message-ID") or "").strip(), "references": (msg.get("References") or "").strip(),
-                    "reply_to": _decode_header(msg.get("Reply-To")), "body": extract_text(msg)[:200_000], "attachments": attachments(msg)}
+            msgs = list(_messages(rows))
+            if st != "OK" or not msgs: raise MailError(404, "No such message.")
+            p = render.parse(msgs[0][1][:MAX_FETCH_BYTES], full=True)
+            return {"uid": uid, "from": p["from"], "from_name": p["from_name"], "from_email": p["from_email"], "to": p["to"], "cc": p["cc"],
+                    "subject": p["subject"] or "(no subject)", "date": _iso(p["date"]), "message_id": p["message_id"],
+                    "references": p["references"], "reply_to": p["reply_to"], "body": p["text"][:200_000],
+                    "html": p["html"], "remote_content": p["remote_content"], "attachments": p["attachments"]}
         finally: self._close(conn)
 
     def set_flag(self, uid: str, flag: str, on: bool, folder: str = "INBOX"):
@@ -165,6 +176,12 @@ class Mailbox:
         conn = self._imap()
         try: conn.select(_quote(folder)); conn.uid("STORE", uid, "+FLAGS" if on else "-FLAGS", f"({flag})")
         finally: self._close(conn)
+        with self._lock:                                              # keep the cached list in step with the server
+            for _, items in self._lists.values():
+                for i in items:
+                    if i["uid"] == uid:
+                        if flag == "\\Seen": i["unread"] = not on
+                        else: i["flagged"] = on
 
     # ---- writing ----
     def _compose(self, to: str, subject: str, body: str, *, cc: str = "", in_reply_to: str = "", references: str = "") -> MIMEText:
@@ -215,6 +232,20 @@ def _quote(folder: str) -> str:
 def _pairs(rows):
     for r in rows or []:
         if isinstance(r, tuple) and len(r) >= 2: yield r[0], r[1] if isinstance(r[1], bytes) else b""
+
+
+def _messages(rows):
+    """One (metadata, literal) pair per message in a FETCH answer. Servers may put UID and FLAGS before or after the
+    literal (imaplib hands the part after it over as a separate bytes item), so both are joined into the metadata.
+    Unsolicited updates for other messages (b'3 (FLAGS ...)') start a new response and are ignored."""
+    cur = None
+    for r in rows or []:
+        if isinstance(r, tuple) and len(r) >= 2:
+            if cur: yield cur[0], cur[1]
+            cur = [r[0] or b"", r[1] if isinstance(r[1], bytes) else b""]
+        elif isinstance(r, bytes) and cur is not None and not re.match(rb"^\d+ \(", r):
+            cur[0] += r
+    if cur: yield cur[0], cur[1]
 
 
 def _snippet(raw: bytes) -> str:

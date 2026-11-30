@@ -1,0 +1,12 @@
+{
+ "shared": true,
+ "agents": [
+  {
+   "id": "ag1",
+   "name": "Writer",
+   "icon": "pencil",
+   "description": "Writes",
+   "model": ""
+  }
+ ]
+}

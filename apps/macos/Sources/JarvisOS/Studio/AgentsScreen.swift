@@ -307,7 +307,7 @@ private struct BuiltForYouTab: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("ArjunOS looks at your own messages on this Mac for things you ask again and again, and suggests a skill, a daily routine or a specialist agent. Nothing is built until you accept, and you can undo anything it built.")
+                Text("\(AppName.current) looks at your own messages on this Mac for things you ask again and again, and suggests a skill, a daily routine or a specialist agent. Nothing is built until you accept, and you can undo anything it built.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Toggle("Look for repeated requests", isOn: Binding(get: { list?.settings.enabled ?? true }, set: { v in Task { try? await model.bridge?.setProposalsEnabled(v); await load() } }))

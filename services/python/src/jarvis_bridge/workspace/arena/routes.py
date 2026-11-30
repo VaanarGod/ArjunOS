@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""HTTP routes: /v1/personas, /v1/group (group chat + debate, SSE), /v1/compare (side-by-side, SSE)."""
+"""HTTP routes: /v1/group (group chat + debate, SSE), /v1/compare (side-by-side, SSE)."""
 from __future__ import annotations
 import json
 from typing import AsyncIterator
@@ -8,31 +8,12 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from ...inference.base import ChatMessage, collect
 from ...security.redact import redact
-from .personas import PersonaStore, EXPAND_PROMPT, system_prompt, persona_memory_note
+from .personas import PersonaStore, system_prompt, persona_memory_note
 from .group import run_group, MAX_PARTICIPANTS, MAX_DEBATE_ROUNDS
 from .compare import CompareStore, run_compare, synthesis_messages
 
 REF = r"^[^|]{1,200}\|[^|]{1,300}$"
 
-
-class PersonaIn(BaseModel):
-    id: str | None = Field(default=None, max_length=48)
-    name: str = Field(min_length=1, max_length=60)
-    system_prompt: str = Field(default="", max_length=8000)
-    temperature: float = Field(default=0.7, ge=0, le=2)
-    max_tokens: int = Field(default=4096, ge=64, le=65536)
-    persona_memory_schema: str = Field(default="general", pattern="^(general|health)$")
-
-class ActiveIn(BaseModel):
-    id: str | None = None
-
-class ExpandIn(BaseModel):
-    model: str = Field(pattern=REF)
-    name: str = Field(default="", max_length=60)
-    notes: str = Field(default="", max_length=4000)
-
-class GroupsIn(BaseModel):
-    groups: list[dict] = Field(default_factory=list, max_length=50)
 
 class Participant(BaseModel):
     model: str = Field(pattern=REF)
@@ -84,45 +65,6 @@ def router(ws) -> APIRouter:
         key, _, model = ref.partition("|")
         prov = ws.svc.provider_for(key)
         return lambda msgs: prov.chat_stream(model, msgs, **opts)
-
-    # ---- personas ----
-    @r.get("/v1/personas")
-    async def list_personas():
-        a = personas.active
-        return {"active": a["id"] if a else None, "personas": personas.all(), "groups": personas.groups()}
-
-    @r.put("/v1/personas/active")
-    async def set_active(q: ActiveIn):
-        try: personas.set_active(q.id)
-        except KeyError: raise HTTPException(404, "No such persona.")
-        return {"active": q.id}
-
-    @r.post("/v1/personas")
-    async def save_persona(q: PersonaIn):
-        try: return personas.save_template(**q.model_dump())
-        except ValueError as e: raise HTTPException(422, str(e))
-
-    @r.delete("/v1/personas/{pid}")
-    async def delete_persona(pid: str):
-        if not personas.delete(pid): raise HTTPException(404, "No such persona (built-in personas can't be deleted).")
-        return {"deleted": pid}
-
-    @r.delete("/v1/personas/{pid}/memory")
-    async def forget_persona(pid: str):
-        if personas.get(pid) is None: raise HTTPException(404, "No such persona.")
-        personas.set_memory(pid, ""); return {"cleared": pid}
-
-    @r.post("/v1/personas/expand")
-    async def expand(q: ExpandIn):
-        if not (q.name.strip() or q.notes.strip()): raise HTTPException(422, "Nothing to expand.")
-        user = (f"Character name: {q.name}\n" if q.name else "") + (f"Notes: {q.notes}\n" if q.notes else "")
-        text, _ = await collect(opener(q.model, temperature=0.8, max_tokens=500)([ChatMessage("system", EXPAND_PROMPT), ChatMessage("user", user)]))
-        from ..textutil import strip_think
-        return {"prompt": strip_think(text).strip()}
-
-    @r.put("/v1/personas/groups")
-    async def save_groups(q: GroupsIn):
-        personas.save_groups(q.groups); return {"groups": personas.groups()}
 
     # ---- group chat / debate ----
     @r.post("/v1/group")

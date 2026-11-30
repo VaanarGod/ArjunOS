@@ -16,7 +16,7 @@ final class PetContainerView: NSView {
         hosting.frame = bounds; hosting.autoresizingMask = [.width, .height]
         addSubview(hosting)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("ArjunOS assistant")
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("\(AppName.current) assistant")
         setAccessibilityHelp("Opens or closes the mini chat")
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -78,7 +78,7 @@ extension FloatingAssistantController {
         }
         modes.submenu = sub; menu.addItem(modes)
         menu.addItem(.separator())
-        add("Open ArjunOS") { [weak self] in self?.openMainWindow(section: .chat) }
+        add("Open \(AppName.current)") { [weak self] in self?.openMainWindow(section: .chat) }
         add("Floating Assistant Settings…") { [weak self] in self?.openMainWindow(settings: .floating) }
         return menu
     }
@@ -124,7 +124,7 @@ struct PetView: View {
         let sprite = controller.pets.sprite(for: s.petID)
         ZStack {
             if let sprite {
-                PetSpriteView(sprite: sprite, state: spriteState, animate: !reduceMotion)
+                PetSpriteView(sprite: sprite, state: spriteState, animate: !reduceMotion, pointHeight: size)
                     .frame(width: size, height: size)
                     .shadow(color: .black.opacity(0.30), radius: size * 0.05, y: size * 0.03)
             } else {

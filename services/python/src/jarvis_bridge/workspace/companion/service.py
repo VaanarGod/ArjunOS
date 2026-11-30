@@ -25,6 +25,8 @@ class Companion:
     def enabled(self) -> bool: return bool(self.cfg.get("enabled"))
     @property
     def port(self) -> int: return int(self.cfg.get("port") or DEFAULT_PORT)
+    @property
+    def share_activity(self) -> bool: return bool(self.cfg.get("share_activity"))      # agents + activity on paired phones; off by default
 
     def _save(self):
         tmp = self.path.with_suffix(".tmp")
@@ -35,6 +37,7 @@ class Companion:
     def status(self) -> dict:
         addrs = self._addresses()
         return {"enabled": self.enabled, "running": self.server is not None, "port": self.port, "error": self.error,
+                "share_activity": self.share_activity,
                 "addresses": [{"host": a, "tailscale": is_tailscale(a), "url": f"http://{a}:{self.port}/"} for a in addrs],
                 "devices": self.tokens.list()}
 
@@ -52,8 +55,14 @@ class Companion:
         if self.server: await self.server.stop()
         self.server = None
 
-    async def configure(self, enabled: bool, port: int | None = None) -> dict:
-        self.cfg = {"enabled": enabled, "port": port or self.port}; self._save()
+    async def configure(self, enabled: bool, port: int | None = None, share_activity: bool | None = None) -> dict:
+        if share_activity is not None and enabled == self.enabled and (port or self.port) == self.port:
+            self.cfg["share_activity"] = bool(share_activity); self._save()               # no restart needed
+            self.ws.audit(decision="remote_share_activity_" + ("on" if share_activity else "off"))
+            return self.status()
+        self.cfg = {**self.cfg, "enabled": enabled, "port": port or self.port}
+        if share_activity is not None: self.cfg["share_activity"] = bool(share_activity)
+        self._save()
         if enabled: await self._start()
         else: await self._stop(); self.error = None
         self.ws.audit(decision="remote_access_" + ("on" if enabled else "off"), detail={"port": self.port})

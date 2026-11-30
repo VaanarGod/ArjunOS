@@ -82,6 +82,12 @@ class HealthStatus:
     error: dict | None = None
 
 
+def task_opts(max_tokens: int, **extra) -> dict:
+    """Options for a short background job (summary, triage, extraction): no hidden reasoning and a real length cap.
+    Thinking models (qwen3.5, …) otherwise reason for minutes before the first word, and Ollama ignores max_tokens."""
+    return {"think": False, "num_predict": max_tokens, "max_tokens": max_tokens, **extra}
+
+
 @runtime_checkable
 class InferenceProvider(Protocol):
     id: str

@@ -27,7 +27,7 @@ struct ModelsView: View {
 
                 Text("Installed models").font(.title3.bold())
                 if model.models.filter({ $0.modelID != nil }).isEmpty {
-                    Text("No models detected. Install Ollama and pull a model yourself (e.g. `ollama pull llama3.2:3b`); ArjunOS never downloads model weights without your approval.").foregroundStyle(.secondary)
+                    Text("No models detected. Install Ollama and pull a model yourself (e.g. `ollama pull llama3.2:3b`); \(AppName.current) never downloads model weights without your approval.").foregroundStyle(.secondary)
                 }
                 ForEach(Array(model.models.filter { $0.modelID != nil }.enumerated()), id: \.element.id) { i, m in ModelRow(m: m).staggerIn(i) }
                 ForEach(model.models.filter { $0.error != nil }) { m in ErrorStrip(text: "\(m.endpoint): \(m.error!.kind) — \(m.error!.message)") }
