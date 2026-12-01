@@ -182,6 +182,8 @@ class SettingsReq(BaseModel):
     knowledge_whatsapp: bool | None = None
     knowledge_whatsapp_chats: list[str] | None = Field(default=None, max_length=2000)
     knowledge_notes: bool | None = None
+    knowledge_photos: bool | None = None
+    knowledge_photos_days: int | None = None
     knowledge_schedule: str | None = Field(default=None, pattern="^(off|nightly|interval)$")
     knowledge_schedule_hour: int | None = Field(default=None, ge=0, le=23)
     knowledge_schedule_interval_hours: int | None = Field(default=None, ge=1, le=168)
@@ -203,6 +205,7 @@ class SettingsReq(BaseModel):
     assistant_name: str | None = Field(default=None, max_length=60)
     voice_kokoro_voice: str | None = Field(default=None, pattern="^[a-z]{2}_[a-z]{2,20}$")
     voice_kokoro_list: list[str] | None = Field(default=None, max_length=60)
+    voice_speed: float | None = Field(default=None, ge=0.7, le=1.4)
     voice_whisper_model: str | None = Field(default=None, pattern="^(base\\.en|small\\.en|medium\\.en|large-v3-turbo|large-v3)$")
     voice_speak_replies: bool | None = None
     context_max_tokens: int | None = Field(default=None, ge=2048, le=262_144)
@@ -333,11 +336,13 @@ class Services:
         self.knowledge_scheduler = KnowledgeScheduler(self.knowledge, self.knowledge_generate)
         self.downloads = DownloadManager(state_dir / "models", DOWNLOAD_CATALOG, offline=offline, audit=lambda **kw: self.audit.record(**kw),
                                          ollama_url=self.local_ollama_url)
+        self.knowledge.describe_provider = self.knowledge_describe          # photos in Knowledge: described by the knowledge model when it can see
         self.knowledge.ocr_provider = self.knowledge_ocr                    # scanned PDFs in knowledge folders: read by a local vision model
         self.routine_store = RoutineStore(state_dir / "routines.db")
         self.voice = VoiceEngines(state_dir / "models", self.settings)              # speech programs run from the consent-gated models folder
         self.routines = RoutineScheduler(self.routine_store, brief_writer=self.write_brief, audit=lambda **kw: self.audit.record(**kw))
         self.semantic = SemanticSearch(self.settings, self.embedding_candidates, self.memory, lambda: [self.knowledge.index, self.obsidian.index], policy=self.net)
+        self.knowledge.embedder_provider = lambda: self.semantic.embedder           # Knowledge topics: fold small topics by meaning
         self.computer_broker = ComputerBroker()                              # the macOS app answers through this one (POST /computer/requests/{id}/result)
         self.cua = CuaConnection(lambda: self.settings.value.computer_cua_command)       # the optional Cua Driver: only started when the desktop backend is "cua"
         self.computer_router = RoutingBroker(self.computer_broker, self.cua, self.settings)
@@ -356,14 +361,11 @@ class Services:
             rep = await asyncio.to_thread(self.mcp.migrate_secrets)
             if rep["files"]: self.audit.record(actor="system", decision="mcp_secrets_migrated", detail={"files": rep["files"], "secrets": rep["moved"]})
         except Exception: pass
-        for e in self.mcp.list_entries():
-            if e.config is not None and e.approved and e.enabled:
-                try: await self.mcp.connect(e.name)
-                except Exception: pass
+        await self.mcp.start_on_demand()                                     # servers start when a tool is called; only "keep_running" ones (or unknown tool lists) start now
         self.knowledge_scheduler.start()                                     # decides every minute; never starts a first analysis, never overrides a pause
         self.semantic.start()                                                # embeds new memories/notes in the background (only when switched on)
         self.routines.start()                                                # reminders and the daily brief (never acts; only notifies)
-        self.mcp.start_supervisor()                                          # keeps approved servers connected: retries a failed or crashed one with growing pauses
+        self.mcp.start_supervisor()                                          # keeps "keep_running" servers up (and reads unknown tool lists): retries with growing pauses
         await self.workspace.startup()                                       # Odysseus features that run in the background (remote access, when on)
         await self.studio.startup()                                          # WhatsApp (when on), built-for-you scans, the learned profile
 
@@ -393,6 +395,12 @@ class Services:
                                                                              keep_alive="10m", think=False)), 240)
             return text
         return ask
+
+    async def knowledge_describe(self):
+        """For the knowledge runner: the knowledge model's (prompt, image) -> text when it can see pictures, else None (Apple's labels are used)."""
+        ref = self.settings.value.knowledge_model
+        row = (await self.model_rows()).get(ref) if ref else None
+        return self.vision_ask(ref) if row is not None and row.vision is True else None
 
     async def knowledge_ocr(self):
         """For the knowledge runner: an async (pages) -> text reader when the knowledge model itself can see pictures, else None

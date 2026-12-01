@@ -122,6 +122,9 @@ def group_prompt(a: Artifact, today: float, limits: ChatLimits = ChatLimits()) -
 
 def prompt_for(a: Artifact, today: float, limits: ChatLimits = ChatLimits()) -> str:
     if a.candidate.kind in ("file", "note"): return file_prompt(a, today)          # an Apple Note is judged like a document
+    if a.candidate.kind == "photo":                                                 # ArjunOS: a day of photos (knowledge/photos.py)
+        from .photos import photo_prompt
+        return photo_prompt(a, today, contract=_CONTRACT, privacy=_PRIVACY, data_rule=_DATA_RULE, wrap=wrap_untrusted)
     return group_prompt(a, today, limits) if a.candidate.metadata.get("isGroup") == "1" else dm_prompt(a, today, limits)
 
 

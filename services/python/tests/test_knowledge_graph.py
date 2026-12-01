@@ -53,19 +53,18 @@ def test_nodes_are_the_notes_with_folder_categories_and_stable_colours(kb):
     assert g["exists"] and not g["truncated"] and g["total"] == len(g["nodes"]) == len(KB.plan(drafts()))
     assert n["People/Alex Rivera.md"]["category"] == "People" and n["Groups/Hiking Club.md"]["category"] == "Groups"
     assert n["README.md"]["category"] == "Overview" and n["README.md"]["role"] == "index"
-    assert [c["name"] for c in g["categories"]][:2] == ["Overview", "People"]
+    assert [c["name"] for c in g["categories"]][:3] == ["Overview", "Topics", "People"]
     assert {c["name"]: c["count"] for c in g["categories"]}["People"] == 2
     assert all(c["color"].startswith("#") and len(c["color"]) == 7 for c in g["categories"])
     assert G.color_for("Recipes") == G.color_for("Recipes") != G.color_for("Travel")        # an unknown folder: the same colour every run
     assert all(x["origin"] == "arjunos" for x in g["nodes"])
 
 
-def test_timeline_links_connect_months_to_the_notes_they_mention(kb):
+def test_topic_links_connect_topics_to_the_notes_they_mention(kb):
     g = kb.graph(); n = by_id(g); e = edge_set(g)
-    month = [i for i in n if i.startswith("Timeline/")]
-    assert month
+    assert [i for i in n if i.startswith("Topics/")] and not [i for i in n if i.startswith("Timeline/")]
     linked = {pair for pair in e if pair[2] == 0}
-    assert any("Timeline/" in a + b and "People/Alex Rivera.md" in (a, b) for a, b, _ in linked)
+    assert any("Topics/" in a + b and "People/Alex Rivera.md" in (a, b) for a, b, _ in linked)
     assert n["People/Alex Rivera.md"]["degree"] >= 1 and n["People/Priya Shah.md"]["degree"] >= 1
 
 
@@ -167,8 +166,8 @@ def test_building_the_map_never_changes_the_folder(kb):
 def test_read_note_returns_text_links_and_backlinks(kb):
     n = kb.read_note("People/Alex Rivera.md")
     assert n["title"] == "Alex Rivera" and n["category"] == "People" and n["origin"] == "arjunos" and "Moving plans" in n["body"]
-    assert [b["title"] for b in n["backlinks"]] and all(b["path"].startswith("Timeline/") for b in n["backlinks"])
-    t = kb.read_note(n["backlinks"][0]["path"])
+    assert [b["title"] for b in n["backlinks"]] and any(b["path"].startswith("Topics/") for b in n["backlinks"])
+    t = kb.read_note(next(b["path"] for b in n["backlinks"] if b["path"].startswith("Topics/")))
     assert {"name": "Alex Rivera", "path": "People/Alex Rivera.md"} in t["links"]
     r = kb.read_note("README.md")
     assert r["links"] and all(l["path"] for l in r["links"])

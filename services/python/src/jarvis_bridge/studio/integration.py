@@ -93,6 +93,16 @@ class Studio:
         svc = self.svc
         return WhatsAppGateway(self.root / "whatsapp", respond=self._whatsapp_reply, transcribe=lambda wav: svc.voice.transcribe(wav), audit=self.audit, offline=self.offline)
 
+    def _whatsapp_always(self) -> bool:
+        try: return bool(json.loads((self.root / "whatsapp" / "whatsapp.json").read_text()).get("always_on"))
+        except Exception: return False
+
+    async def _scan_started(self):
+        if self._whatsapp_wanted(): await self.whatsapp.begin_scan()
+
+    async def _scan_ended(self):
+        if "whatsapp" in self.__dict__: await self.whatsapp.end_scan()
+
     def _whatsapp_wanted(self) -> bool:
         """Reads the switch without loading the gateway: an unused WhatsApp costs nothing."""
         try: return bool(json.loads((self.root / "whatsapp" / "whatsapp.json").read_text()).get("enabled"))
@@ -299,9 +309,10 @@ class Studio:
 
     # ---- background: WhatsApp, the learned model, built-for-you ----
     async def startup(self):
-        if self._whatsapp_wanted():                                          # not even imported unless switched on
-            try: await self.whatsapp.start()
+        if self._whatsapp_wanted() and self._whatsapp_always():               # not even imported unless switched on; by default it only runs during knowledge scans
+            try: await self.whatsapp.start(reason="always")
             except Exception: pass
+        self.svc.knowledge.run_hooks.append((self._scan_started, self._scan_ended))
         self._bg = asyncio.get_running_loop().create_task(self._background())
 
     async def _background(self):
@@ -379,7 +390,7 @@ class PushIn(BaseModel):
     approval_id: str | None = Field(default=None, max_length=40); pull_request: bool = False
     title: str = Field(default="", max_length=200); body: str = Field(default="", max_length=20_000)
 class FolderIn(BaseModel): folder: str = Field(max_length=1000)
-class WACfg(BaseModel): enabled: bool | None = None; consented: bool | None = None; allowed: list[str] | None = Field(default=None, max_length=10)
+class WACfg(BaseModel): enabled: bool | None = None; consented: bool | None = None; allowed: list[str] | None = Field(default=None, max_length=10); always_on: bool | None = None
 class ConsentIn(BaseModel): consent: bool = False
 
 
@@ -692,9 +703,11 @@ def router(st: Studio) -> APIRouter:
     @guard
     async def wa_cfg(b: WACfg):
         if b.allowed is not None: await st.whatsapp.set_allowed(b.allowed)
-        st.whatsapp.configure(enabled=b.enabled, consented=b.consented)
+        st.whatsapp.configure(enabled=b.enabled, consented=b.consented, always_on=b.always_on)
         if b.enabled is False: await st.whatsapp.stop()
         elif b.enabled: await st.whatsapp.start()
+        elif b.always_on: await st.whatsapp.start(reason="always")
+        elif b.always_on is False and st.whatsapp.proc is not None: st.whatsapp._linger(st.whatsapp.SCAN_GRACE)
         return await st.whatsapp.status()
     @r.post("/whatsapp/install")
     @guard

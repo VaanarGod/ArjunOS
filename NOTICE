@@ -153,3 +153,11 @@ ArjunOS files that copy or adapt Dodaios code (each carries an SPDX header and n
 The community catalog (https://dodaios.github.io/marketplace/index.json by default) is fetched only after the user allows
 it; its entries are third-party content under their own licenses.
 ----------------------------------------------------------------------
+
+Atticus (MIT)
+-------------
+Copyright (c) 2026 SaarthurR. https://github.com/SaarthurR/atticus-mac (commit 46b1cd7). License: LICENSES/MIT-Atticus.txt.
+Meeting detection and the system-audio recording in Work → Meetings adapt Atticus code; each file names its source:
+  apps/macos/Sources/JarvisOS/Meetings/CallDetector.swift   (callApps, callAppsOnMic, audioProp, the checkMic rules)
+  apps/macos/Sources/JarvisOS/Meetings/MeetingRecorder.swift (ScreenCaptureKit audio capture, after MeetingAudio)
+  apps/macos/Sources/JarvisOS/Meetings/MeetingController.swift (3 s on the mic, one card per call, end when the call app lets go)

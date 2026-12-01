@@ -413,6 +413,7 @@ async def run_chat(stream: Stream, model: str, messages: list, svc: ChatServices
     rounds = 0
     last_tool: str | None = None
     made_file = False
+    must_answer = False                                                                 # set once when a model went quiet after its tool calls
     seen_offer = session.version if session else 0
     while True:
         rnd = _Round()
@@ -421,12 +422,12 @@ async def run_chat(stream: Stream, model: str, messages: list, svc: ChatServices
             seen_offer = session.version; instr = build_instr()
             system_extra = "\n\n".join(x for x in [base_block, profile_block, instr, *notes] if x) or None
         round_cap = MAX_TOOL_ROUNDS if session is None else max(MAX_TOOL_ROUNDS, session.max_rounds)
-        allow_tools = rounds < round_cap and instr is not None and not (session is not None and (session.locked or not session.may_continue()))
+        allow_tools = not must_answer and rounds < round_cap and instr is not None and not (session is not None and (session.locked or not session.may_continue()))
         extra = system_extra if allow_tools or instr is None else (system_extra or "") + "\n\nDo not use any tools now. Answer directly. If a tool failed or gave nothing, say so plainly; never make up its result."
         tools_opts = session.request_options() if (session is not None and allow_tools and session.mode == "native") else {}
         for attempt in (1, 2):
             try:
-                async for ev in _generate(stream, model, with_system(work, extra), allow_tools, rnd, {**tools_opts, "think": False} if quick_answer else tools_opts,
+                async for ev in _generate(stream, model, with_system(work, extra), allow_tools, rnd, {**tools_opts, "think": False} if (quick_answer or must_answer) else tools_opts,
                                           session.protocol.qualified_offered() if (session is not None and session.mode == "text") else None):
                     if "_writing" in ev:                                       # a file is being written: show it live instead of silence
                         yield {"tool": {"id": tool_id + 1, "name": "file", "args": {"name": ev["_writing"]}, "status": "running"}}
@@ -456,6 +457,11 @@ async def run_chat(stream: Stream, model: str, messages: list, svc: ChatServices
                         if "_say" in ev: yield {"delta": "\n\n" + ev["_say"]}
                         else: yield ev
                     made_file = True
+            if not spoke.strip() and not made_file and last_tool is not None and not must_answer:
+                must_answer = True                                              # tools ran but the model said nothing: ask once more, tools off, thinking off
+                work.append(ChatMessage("user", "[You have the tool results above. Do not call any tool. Answer my original question now in a few plain sentences, "
+                                                "using those results. If they did not contain the answer, say so.]"))
+                continue
             if not spoke.strip() and not made_file:                             # never end in silence
                 yield {"delta": _SILENT.get(last_tool, _SILENT[None])}
             break

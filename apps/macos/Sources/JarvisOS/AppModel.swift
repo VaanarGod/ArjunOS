@@ -20,19 +20,19 @@ enum NavSection: String, CaseIterable, Identifiable {
     case chat = "New chat", crew = "Crew", agents = "Agents"
     // Workspace tools, each its own sidebar entry (the old single Workspace tab bar is gone)
     case research = "Research", mail = "Mail", calendar = "Calendar", notes = "Notes", documents = "Documents"
-    case compare = "Compare", cookbook = "Cookbook"
+    case compare = "Compare", cookbook = "Cookbook", meetings = "Meetings"
     case models = "Models", tools = "MCP Servers", memory = "Memory", knowledge = "Knowledge", voice = "Voice", tasks = "Tasks"
     // Settings is its own window (AppModel.openSettings). Coding lives in Crew (Coding mode). System lives in Settings → Diagnostics & system.
     var id: String { rawValue }
 
     /// The Workspace tools, in sidebar order.
-    static let workTools: [NavSection] = [.research, .mail, .calendar, .notes, .documents, .compare, .cookbook]
+    static let workTools: [NavSection] = [.research, .mail, .calendar, .notes, .documents, .meetings, .compare, .cookbook]
 
     var symbol: String {
         switch self {
         case .chat: "square.and.pencil"; case .crew: "person.3.sequence"; case .agents: "person.2.crop.square.stack"
         case .research: "doc.text.magnifyingglass"; case .mail: "envelope"; case .calendar: "calendar"; case .notes: "note.text"
-        case .documents: "doc.richtext"; case .compare: "rectangle.split.2x1"; case .cookbook: "fork.knife"
+        case .documents: "doc.richtext"; case .compare: "rectangle.split.2x1"; case .cookbook: "fork.knife"; case .meetings: "person.wave.2"
         case .models: "cpu"; case .tools: "square.grid.2x2"
         case .memory: "brain"; case .voice: "waveform"; case .knowledge: "books.vertical"; case .tasks: "checklist"
         }
@@ -123,6 +123,7 @@ final class AppModel {
 
     // Floating assistant (pet + mini chat): another view of this same model
     let floating = FloatingAssistantController()
+    let meetings = MeetingController()          // Work → Meetings: notice calls, record, local transcript + notes (Meetings/)
 
     // Integrated browser
     let browser = BrowserModel()
@@ -396,7 +397,7 @@ final class AppModel {
                                                   offline: offlineMode, bundledBridgePath: Self.bundledBridgePath))
         bridgeState = await supervisor.state; client = await supervisor.client
         if case .failed = bridgeState, !SetupWizardModel.hasFinished { showSetupWizard = true }   // e.g. packages missing
-        if client != nil { routines.attach(self); routines.startNotifier() }
+        if client != nil { routines.attach(self); routines.startNotifier(); meetings.attach(self) }
         guard client != nil else { return }
         await rescan(force: true); await refreshAll(); await refreshSettings(); await syncAssistantNameToBridge(); await refreshProfile(); await refreshMemories(); await refreshMCP(); await refreshHealth(); await refreshShell()
         pollTask?.cancel()

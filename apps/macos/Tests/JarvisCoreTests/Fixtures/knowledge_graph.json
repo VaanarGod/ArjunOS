@@ -6,6 +6,11 @@
       "name": "Overview"
     },
     {
+      "color": "#6FD3E0",
+      "count": 3,
+      "name": "Topics"
+    },
+    {
       "color": "#5AA9FF",
       "count": 2,
       "name": "People"
@@ -26,11 +31,6 @@
       "name": "Notes"
     },
     {
-      "color": "#6FD3E0",
-      "count": 3,
-      "name": "Timeline"
-    },
-    {
       "color": "#9AA3B5",
       "count": 1,
       "name": "Loose notes"
@@ -44,7 +44,7 @@
     ],
     [
       0,
-      7,
+      8,
       0
     ],
     [
@@ -54,7 +54,7 @@
     ],
     [
       1,
-      9,
+      7,
       0
     ],
     [
@@ -79,12 +79,7 @@
     ],
     [
       4,
-      8,
-      0
-    ],
-    [
-      4,
-      9,
+      7,
       0
     ],
     [
@@ -94,7 +89,7 @@
     ],
     [
       5,
-      9,
+      7,
       0
     ],
     [
@@ -120,13 +115,13 @@
       "category": "Documents",
       "degree": 1,
       "folder": "Documents",
-      "id": "Documents/Taxes.md",
+      "id": "Documents/Return 2025.md",
       "mtime": 0.0,
       "origin": "arjunos",
       "role": "note",
-      "size": 148,
+      "size": 121,
       "tags": [],
-      "title": "Taxes"
+      "title": "Return 2025"
     },
     {
       "category": "Groups",
@@ -136,7 +131,7 @@
       "mtime": 0.0,
       "origin": "arjunos",
       "role": "note",
-      "size": 288,
+      "size": 315,
       "tags": [],
       "title": "Hiking Club"
     },
@@ -162,19 +157,19 @@
       "mtime": 0.0,
       "origin": "arjunos",
       "role": "note",
-      "size": 174,
+      "size": 200,
       "tags": [],
       "title": "Work"
     },
     {
       "category": "People",
-      "degree": 3,
+      "degree": 2,
       "folder": "People",
       "id": "People/Alex Rivera.md",
       "mtime": 0.0,
       "origin": "arjunos",
       "role": "note",
-      "size": 284,
+      "size": 311,
       "tags": [],
       "title": "Alex Rivera"
     },
@@ -186,7 +181,7 @@
       "mtime": 0.0,
       "origin": "arjunos",
       "role": "note",
-      "size": 213,
+      "size": 240,
       "tags": [],
       "title": "Priya Shah"
     },
@@ -198,50 +193,50 @@
       "mtime": 0.0,
       "origin": "arjunos",
       "role": "index",
-      "size": 618,
+      "size": 631,
       "tags": [],
       "title": "README"
     },
     {
-      "category": "Timeline",
-      "degree": 1,
-      "folder": "Timeline",
-      "id": "Timeline/2025-12.md",
+      "category": "Topics",
+      "degree": 3,
+      "folder": "Topics",
+      "id": "Topics/Conversations.md",
       "mtime": 0.0,
       "origin": "arjunos",
       "role": "note",
-      "size": 125,
+      "size": 424,
       "tags": [],
-      "title": "2025-12"
+      "title": "Conversations"
     },
     {
-      "category": "Timeline",
+      "category": "Topics",
       "degree": 1,
-      "folder": "Timeline",
-      "id": "Timeline/2026-01.md",
+      "folder": "Topics",
+      "id": "Topics/Taxes.md",
       "mtime": 0.0,
       "origin": "arjunos",
       "role": "note",
-      "size": 136,
+      "size": 149,
       "tags": [],
-      "title": "2026-01"
+      "title": "Taxes"
     },
     {
-      "category": "Timeline",
-      "degree": 4,
-      "folder": "Timeline",
-      "id": "Timeline/2026-03.md",
+      "category": "Topics",
+      "degree": 1,
+      "folder": "Topics",
+      "id": "Topics/Work (topic).md",
       "mtime": 0.0,
       "origin": "arjunos",
       "role": "note",
-      "size": 346,
+      "size": 146,
       "tags": [],
-      "title": "2026-03"
+      "title": "Work (topic)"
     }
   ],
   "root": "KB_ROOT",
   "stats": {
-    "links": 7,
+    "links": 6,
     "notes": 10,
     "orphans": 0,
     "unresolved": 1

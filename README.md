@@ -30,10 +30,13 @@ Native SwiftUI app · tested Python bridge · your models, your Mac, your data.
 | ▶️ **YouTube videos** | Paste a YouTube link in the composer (or **+ → YouTube video…**) and its transcript is attached as a chip, so you can ask about the video. Asks once before contacting YouTube; works with small models (long transcripts are excerpted to fit). Switch: Settings → Web search. |
 | 📅 **Calendar and Apple Notes** | "Add lunch with Sam on Friday at 1", "what's on tomorrow?", "add milk to my shopping note": the model fills a short form, the app does the rest, so it works even on small models without tool calling (for example gemma3:4b). It can add events and create, add to and read notes; it can't edit or delete events yet. Switch: Settings → Files. |
 | 📄 **Doc pane** | A document beside the chat that you and the model write together. Opens .md, .txt, .docx and .rtf; Word and RTF files keep their formatting and are saved back in place (the first save keeps a copy of the original). |
-| 🎙️ **Voice** | Push-to-talk and a Voice screen. Speech to text with Whisper (pick a size from Base to Large v3), Parakeet or Apple's on-device recognizer; spoken replies with a Piper voice or the Mac's own voices. Every download asks first. |
+| 🎙️ **Voice** | Push-to-talk and a Voice screen. Speech to text with Whisper (pick a size from Base to Large v3), Parakeet or Apple's on-device recognizer; spoken replies with Kokoro voices (the default "Jarvis" voice, a speed slider and an optional faster model), Piper, or the Mac's own voices. The first sentence is spoken while the rest is prepared. Every download asks first. |
+| 🗂️ **Knowledge** | A personal knowledge base built on your Mac from your messages (iMessage, WhatsApp), Apple Notes, folders and, if you switch it on, Photos. Up to 400 items per run, 2 years back. A local model sorts everything into topics, each file gets its own note, and chat shows "Used N notes from Knowledge" when an answer drew on it. Search by meaning uses nomic-embed-text. Off until you consent. |
+| 🎧 **Meetings** | Work → Meetings notices calls (off by default), records both sides, transcribes locally with Whisper and writes notes with a local model. Recordings are deleted after the transcript. |
+| 🌦️ **Weather** | Through the Open-Meteo MCP server, with a built-in guide so even small models look up the place and give the real forecast. |
 | 🧠 **Memory** | Say "remember …". Notes live in local SQLite (FTS5), are all listed when you open the screen, can be undone, and never store secrets. |
 | 🪪 **Profile** | Tell it what to call you (asked once at first launch), set how you like answers, and write your own standing instructions. Kept tiny on purpose, see [Profile](#profile). |
-| 🔌 **MCP tools** | One JSON file per server. See [`docs/mcp.md`](docs/mcp.md). |
+| 🔌 **MCP tools** | One JSON file per server. Servers start on first use and stop after 5 idle minutes. See [`docs/mcp.md`](docs/mcp.md). |
 | 📎 **Any file** | Attach a file, or just write its path in a message ("summarise ~/Documents/budget.xlsx"). Text, code, PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, SQLite, archives, images (sent to models that can see them; other models get the text read on your Mac) and anything else. See [Files](#reading-any-file). |
 | 📚 **Obsidian** | Connect a vault so the model can search it and add notes to its own folder. It never edits your notes. |
 | 🐾 **Floating assistant** | A pet and mini chat above your other windows, opened with a global shortcut. Supports Codex-format pets. |
@@ -102,8 +105,8 @@ Settings has a list on the left and **one page per feature** on the right. Every
 | | **Files** | Creating files, the workspace folder, how much attached-file text is read per answer, and **Calendar and Notes** (let the assistant add events and use Apple Notes). |
 | | **Terminal** | The command sandbox, Node status, a sandbox self-test, and where commands run (this Mac, Docker or SSH). |
 | Knowledge | **Memory & learning** | Whether saved memories are used, automatic learning, and the profile learned from your chats. |
-| | **Knowledge** | Your Obsidian vault, and which messages, notes and folders the personal knowledge base may read. |
-| App | **Cloud models & subscriptions**, **Remote access**, **WhatsApp** | Optional hosted models with your own key or subscription; the iPhone app; chatting from WhatsApp. All off until you set them up. |
+| | **Knowledge** | Your Obsidian vault, and which messages, notes, folders and photos the personal knowledge base may read, how far back, and how many items per run. |
+| App | **Cloud models & subscriptions**, **Remote access**, **WhatsApp** | Optional hosted models with your own key (OpenAI, Anthropic, Google Gemini and others; paste the key in Cloud models) or subscription; pairing the iPhone app (plus **Redeploy to iPhone** on the developer's own Mac); chatting from WhatsApp. All off until you set them up. |
 | | **Privacy**, **Downloads** | Offline mode; models and tools downloaded with your consent. |
 | | **Diagnostics & system** | Bridge status and restart, Python path, engines, logs, state folder, and **Run setup again**. |
 | | **About** | The app and bridge versions. |
@@ -246,12 +249,13 @@ cd apps/macos/Web && npm test                # markdown / math renderer
 | [`docs/implementation-status.md`](docs/implementation-status.md) | What is verified, mocked, unbuilt or missing |
 | [`docs/security.md`](docs/security.md) | Threat model and safeguards |
 | [`docs/mcp.md`](docs/mcp.md) | Adding MCP servers |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed in each version |
 | [`docs/integration-matrix.md`](docs/integration-matrix.md) | Supported engines and tools |
 | [`docs/architecture-decisions/`](docs/architecture-decisions) | ADRs |
 
 ## iPhone app
 
-`apps/ios` is a native iPhone companion (chats, model picker, voice messages) that talks to the Remote access server on your Mac over your Wi-Fi or Tailscale, never through a cloud service. Install it from Xcode with a free Apple ID: see [`apps/ios/README.md`](apps/ios/README.md).
+`apps/ios` is a native iPhone companion (chats, model picker, voice mode with the Mac's Jarvis voice and photos you can ask about) that talks to the Remote access server on your Mac over your Wi-Fi or Tailscale, never through a cloud service. Install it from Xcode with a free Apple ID: see [`apps/ios/README.md`](apps/ios/README.md).
 
 ## Roadmap
 

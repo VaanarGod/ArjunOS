@@ -4,8 +4,9 @@ A native SwiftUI companion for ArjunOS on your Mac, in the Mac app's Dark design
 reachable, the active model and agent, what's connected on the Mac (models, mail, WhatsApp, MCP, reminders, voice), running
 crews and agent tasks, Tailscale status and recent chats. **Chats** streams answers from your Mac's models (optionally as one of
 your agents). **Voice** is a hands-free conversation with an animated orb: hold to talk, or tap the orb and just speak; tap again
-to interrupt. Speech is recognised on the iPhone or by your Mac's Whisper, and replies are read with an iPhone voice or the Mac's
-Piper voice. The app reconnects by itself when the network changes or the Mac comes back. It talks only to your Mac's **Remote access** server, over your Wi-Fi or
+to interrupt. Speech is recognised on the iPhone or by your Mac's Whisper, and replies are read with the Mac's voice (Kokoro "Jarvis" by
+default, one sentence at a time so it starts quickly) or an iPhone voice. You can add up to 4 photos (camera or library) and ask
+about them; the Mac's model must be able to see (qwen3.5:2b can). The app reconnects by itself when the network changes or the Mac comes back. It talks only to your Mac's **Remote access** server, over your Wi-Fi or
 Tailscale. Nothing goes through a cloud service. It reuses `JarvisCore` from `apps/macos` (the chat models, the conversation
 store and `CompanionClient`).
 

@@ -39,6 +39,16 @@ public enum ChatReducer {
             upsert(MessageActivity(id: "vault-used", kind: "vault_used", title: links.count == 1 ? "Used 1 note from Obsidian" : "Used \(links.count) notes from Obsidian",
                                    detail: links.map(\.title).joined(separator: ", "), status: "done", links: links), in: &msg)
         }
+        if let used = ev.knowledgeUsed, !used.isEmpty {
+            // Knowledge notes the model was given (automatic context first, then anything it searched for), merged per message.
+            var seen = msg.activity?.first(where: { $0.id == "knowledge-used" })?.detail?.components(separatedBy: "\n").filter { !$0.isEmpty } ?? []
+            for u in used {
+                let line = u.title + (u.heading.map { " › \($0)" } ?? "")
+                if !seen.contains(line) { seen.append(line) }
+            }
+            upsert(MessageActivity(id: "knowledge-used", kind: "knowledge_used", title: seen.count == 1 ? "Used 1 note from Knowledge" : "Used \(seen.count) notes from Knowledge",
+                                   detail: seen.joined(separator: "\n"), status: "done"), in: &msg)
+        }
         if let n = ev.vaultSaved {
             upsert(MessageActivity(id: "vault-saved-\(n.path)", kind: "vault_saved", title: "Saved to Obsidian", detail: n.title, status: "done", path: n.path), in: &msg)
         }

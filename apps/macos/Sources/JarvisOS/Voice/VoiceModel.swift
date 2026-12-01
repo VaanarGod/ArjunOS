@@ -20,6 +20,8 @@ final class VoiceModel: NSObject {
     @ObservationIgnored private var recorder: AVAudioRecorder?
     @ObservationIgnored private var meterTask: Task<Void, Never>?
     @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var speakTask: Task<Void, Never>?           // the piece-by-piece reply being spoken
+    @ObservationIgnored private var pieceDone: CheckedContinuation<Void, Never>?
     @ObservationIgnored private let synth = AVSpeechSynthesizer()
     @ObservationIgnored private var fileURL: URL?
 
@@ -132,14 +134,36 @@ final class VoiceModel: NSObject {
         stopSpeaking()
         await refresh()                                                    // a voice downloaded or chosen since the last look is used straight away
         let local = status?.tts.active ?? "apple"
+        speaking = true
         if local != "apple", let c = app?.bridge {
-            do {
-                let p = try AVAudioPlayer(data: try await c.speak(text))
-                player = p; p.delegate = self; speaking = true; speakNote = nil; p.play(); return
-            } catch {
-                speakNote = "The \(local.capitalized) voice didn't work (\(error.localizedDescription)), so an Apple voice read this instead."
-            }
+            let parts = VoicePlan.chunks(text)
+            speakTask = Task { [weak self] in await self?.speakPieces(parts, with: c, engine: local) }
+            return
         }
+        speakWithApple(text)
+    }
+
+    /// Plays the pieces in order, making the next one while the current one plays. Any failure hands the rest to an Apple voice.
+    private func speakPieces(_ parts: [String], with c: BridgeClient, engine: String) async {
+        var next: Task<Data, Error>? = parts.first.map { p in Task { try await c.speak(p) } }
+        for i in parts.indices {
+            guard let job = next else { break }
+            let wav: Data, p: AVAudioPlayer
+            do { wav = try await job.value; p = try AVAudioPlayer(data: wav) } catch {
+                if Task.isCancelled { return }
+                speakNote = "The \(engine.capitalized) voice didn't work (\(error.localizedDescription)), so an Apple voice read this instead."
+                speakWithApple(parts[i...].joined(separator: " ")); return
+            }
+            if Task.isCancelled { return }
+            next = i + 1 < parts.count ? Task { try await c.speak(parts[i + 1]) } : nil
+            speakNote = nil
+            await withCheckedContinuation { k in pieceDone = k; player = p; p.delegate = self; p.play() }
+            if Task.isCancelled { next?.cancel(); return }
+        }
+        player = nil; speaking = false
+    }
+
+    private func speakWithApple(_ text: String) {
         let u = AVSpeechUtterance(string: text); u.rate = AVSpeechUtteranceDefaultSpeechRate
         synth.delegate = self; speaking = true; synth.speak(u)
     }
@@ -155,18 +179,29 @@ final class VoiceModel: NSObject {
             player = p; p.delegate = self; speaking = true; speakNote = nil; p.play()
         } catch { previewing = nil; speakNote = "Couldn't play that voice: \(error.localizedDescription)" }
     }
-    func stopSpeaking() { player?.stop(); player = nil; if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }; speaking = false; previewing = nil }
+    func stopSpeaking() {
+        speakTask?.cancel(); speakTask = nil
+        player?.stop(); player = nil
+        if let k = pieceDone { pieceDone = nil; k.resume() }
+        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+        speaking = false; previewing = nil
+    }
 
     func setEngines(stt: String? = nil, tts: String? = nil, speakReplies: Bool? = nil, whisperModel: String? = nil,
-                    kokoroVoice: String? = nil, kokoroList: [String]? = nil) async {
+                    kokoroVoice: String? = nil, kokoroList: [String]? = nil, speed: Double? = nil) async {
         if stt == "apple" { declinedDownload = true }
         _ = try? await app?.bridge?.updateVoiceSettings(stt: stt, tts: tts, speakReplies: speakReplies, whisperModel: whisperModel,
-                                                         kokoroVoice: kokoroVoice, kokoroList: kokoroList)
+                                                         kokoroVoice: kokoroVoice, kokoroList: kokoroList, speed: speed)
         await refresh()
     }
 }
 
 extension VoiceModel: AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { Task { @MainActor in self.speaking = false; self.previewing = nil } }
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            if let k = self.pieceDone { self.pieceDone = nil; k.resume() }          // a reply piece ended: the loop plays the next one
+            else { self.speaking = false; self.previewing = nil }
+        }
+    }
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { Task { @MainActor in self.speaking = false } }
 }

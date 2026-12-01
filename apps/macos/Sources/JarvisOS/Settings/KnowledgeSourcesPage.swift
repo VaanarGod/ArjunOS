@@ -54,6 +54,15 @@ struct KnowledgeSourcesPage: View {
             }
             SettingsGroup("Notes and documents", footer: "Locked and deleted Apple Notes are never read. Folders are read for documents (PDF, Word, text); images are skipped.") {
                 SettingToggleRow(title: "Apple Notes", subtitle: "Needs Full Disk Access.", isOn: bind(c.knowledgeNotes) { $0.knowledgeNotes = $1 })
+                SettingToggleRow(title: "Photos", subtitle: "One note per day of photos. Your knowledge model describes them if it can see pictures; otherwise Apple's on-device recognition is used. Screenshots are skipped.",
+                                 isOn: bind(c.knowledgePhotos ?? false) { $0.knowledgePhotos = $1 })
+                if c.knowledgePhotos == true {
+                    SettingRow("Photos from the last") {
+                        DropdownPicker(options: [90, 180, 365, 730].map { SettingOption(value: $0, title: $0 < 365 ? "\($0) days" : "\($0 / 365) year\($0 >= 730 ? "s" : "")") }
+                                       + ([90, 180, 365, 730].contains(c.knowledgePhotosDays ?? 730) ? [] : [SettingOption(value: c.knowledgePhotosDays ?? 730, title: "\(c.knowledgePhotosDays ?? 730) days")]),
+                                       selection: bind(c.knowledgePhotosDays ?? 730) { $0.knowledgePhotosDays = $1 })
+                    }
+                }
                 ForEach(KnowledgeFolders.presets, id: \.self) { f in
                     SettingToggleRow(title: KnowledgeFolders.label(f), isOn: Binding(get: { c.knowledgeFolders.contains(f) }, set: { on in
                         Task { var p = KnowledgeSettingsPatch(); p.knowledgeFolders = on ? KnowledgeFolders.adding(c.knowledgeFolders, f) : c.knowledgeFolders.filter { $0 != f }; await save(p) }

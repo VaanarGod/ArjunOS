@@ -114,7 +114,7 @@ async def build() -> dict:
                 r = await c.get(route, params=params); assert r.status_code == 200, f"{route} {params} -> {r.status_code} {r.text}"; return scrub(r.json())
             g = await kget("/v1/knowledge/graph"); out["knowledge_graph"] = g
             out["knowledge_graph_unchanged"] = await kget("/v1/knowledge/graph", known=(await c.get("/v1/knowledge/graph")).json()["version"])
-            out["knowledge_note"] = await kget("/v1/knowledge/note", path="Timeline/2026-03.md")
+            out["knowledge_note"] = await kget("/v1/knowledge/note", path="Topics/Conversations.md")
             out["knowledge_note_yours"] = await kget("/v1/knowledge/note", path="Mine.md")
             out["knowledge_graph_search"] = await kget("/v1/knowledge/graph/search", q="birthday")
             out["semantic_status"] = (await c.get("/v1/semantic/status")).json()
@@ -137,6 +137,18 @@ async def build() -> dict:
             wi["items"] = [{**i, "in_use": False} for i in wi["items"] if i["source"] == "ArjunOS"]   # in_use depends on this Mac's whisper-cli
             wi["counts"] = {"model": len(wi["items"])}; wi["total_bytes"] = sum(i["size"] for i in wi["items"])
             out["whisper_installs"] = json.loads(json.dumps(wi).replace(str(Path(td).resolve()), "STATE").replace(td, "STATE"))
+            # Work → Meetings: a finished meeting as the bridge serves it (the job's output written in place; ids and times fixed)
+            r = await c.post("/v1/meetings", json={"app": "Zoom"}); assert r.status_code == 201, r.text
+            mt = r.json(); mdir = Path(mt["audio_dir"])
+            (mdir / "transcript.json").write_text(json.dumps([{"start": 1.0, "end": 3.5, "speaker": "Others", "text": "Let's ship on Friday."},
+                                                              {"start": 4.0, "end": 6.0, "speaker": "You", "text": "I'll send the notes."}]))
+            (mdir / "summary.md").write_text("## Summary\nThe team agreed to ship on Friday.\n\n## Action items\n- [ ] You: send the notes")
+            svc.workspace.meetings._update(mt["id"], status="done", title="Release sync", ended=mt["started"] + 754, duration=754, model="ollama|qwen3.5:2b", segments=2)
+            def mscrub(o): return {**o, "id": "a1b2c3d4e5f6", "started": 1764540000.0, "ended": 1764540754.0}
+            out["meetings"] = {"meetings": [mscrub(x) for x in (await c.get("/v1/meetings")).json()["meetings"]]}
+            out["meeting"] = mscrub((await c.get(f"/v1/meetings/{mt['id']}")).json())
+            out["meeting_started"] = mscrub({**mt, "audio_dir": "STATE/meetings/a1b2c3d4e5f6", "files": {k: f"STATE/meetings/a1b2c3d4e5f6/{k}.wav" for k in ("you", "others")}})
+            await c.delete(f"/v1/meetings/{mt['id']}")
             dl = json.dumps((await c.get("/v1/downloads")).json())
             out["downloads"] = json.loads(dl.replace(str(Path(td).resolve()), "STATE").replace(td, "STATE"))
         await svc.close()

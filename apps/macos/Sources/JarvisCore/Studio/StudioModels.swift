@@ -136,6 +136,7 @@ public struct WhatsAppStatus: Codable, Sendable, Equatable {
     public var enabled: Bool; public var consented: Bool; public var allowed: [String]; public var installed: Bool; public var node: Bool; public var ffmpeg: Bool
     public var offline: Bool; public var running: Bool; public var state: String; public var qr: String?; public var me: String?; public var handled: Int; public var error: String?
     public var message: String?               // one plain sentence: what is happening and what to do next
+    public var alwaysOn: Bool?                // false/nil: the bridge only connects while ArjunOS scans for knowledge
 }
 
 // MARK: Client
@@ -290,9 +291,9 @@ extension BridgeClient {
 
     // WhatsApp
     public func whatsapp() async throws -> WhatsAppStatus { try await get("/v1/studio/whatsapp") }
-    struct StWABody: Encodable { var enabled: Bool?; var consented: Bool?; var allowed: [String]? }
-    public func setWhatsApp(enabled: Bool? = nil, consented: Bool? = nil, allowed: [String]? = nil) async throws -> WhatsAppStatus {
-        try await send("PUT", "/v1/studio/whatsapp/settings", body: StWABody(enabled: enabled, consented: consented, allowed: allowed))
+    struct StWABody: Encodable { var enabled: Bool?; var consented: Bool?; var allowed: [String]?; var alwaysOn: Bool? }
+    public func setWhatsApp(enabled: Bool? = nil, consented: Bool? = nil, allowed: [String]? = nil, alwaysOn: Bool? = nil) async throws -> WhatsAppStatus {
+        try await send("PUT", "/v1/studio/whatsapp/settings", body: StWABody(enabled: enabled, consented: consented, allowed: allowed, alwaysOn: alwaysOn))
     }
     struct StConsentBody2: Encodable { var consent: Bool }
     public func installWhatsApp() async throws -> WhatsAppStatus { try await send("POST", "/v1/studio/whatsapp/install", body: StConsentBody2(consent: true)) }

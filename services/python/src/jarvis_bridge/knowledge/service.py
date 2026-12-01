@@ -17,7 +17,8 @@ from ..obsidian.index import SEMANTIC_CONTEXT, VaultIndex, query_words
 from ..obsidian.vault import Vault, VaultError
 from ..security.redact import redact_text
 from ..security.untrusted import wrap_untrusted
-from . import graph as kgraph, kbvault
+from . import graph as kgraph, kbvault, topics as ktopics
+from .photos import PhotosSource, photos_dir
 from .chatwindow import ChatLimits
 from .cyclestore import CycleStore
 from .files import build_sources
@@ -52,6 +53,9 @@ class KnowledgeService:
         self.whatsapp_db, self.notes_db = whatsapp_db, notes_db
         self.store = CycleStore(self.state_dir / "knowledge.db", clock)
         self.index = VaultIndex(self.state_dir / "knowledge_index.db")
+        self.run_hooks: list = []                          # [(async on_start(), async on_end())]: e.g. WhatsApp connects only while a scan runs
+        self.embedder_provider = None                      # () -> Embedder | None: semantic search's embedding model (e.g. nomic-embed-text), for topics
+        self.describe_provider = None                      # async () -> (async (prompt, image_b64) -> text) | None: the knowledge model when it can see photos
         self.ocr_provider = None                           # async () -> (async pages -> text) | None: set by the bridge when a local vision model can read scans
         self._run_lock = threading.Lock()
         self._cancel = threading.Event()
@@ -113,6 +117,8 @@ class KnowledgeService:
             out.append(WhatsAppSource(set(c.knowledge_whatsapp_chats), db_path=self.whatsapp_db, limits=limits, now=self._clock))
         if c.knowledge_notes:
             out.append(NotesSource(db_path=self.notes_db, now=self._clock))
+        if getattr(c, "knowledge_photos", False):                                    # exported by the app with PhotoKit (knowledge/photos.py)
+            out.append(PhotosSource(photos_dir(self.state_dir), days=getattr(c, "knowledge_photos_days", 730), now=self._clock))
         out += build_sources(c.knowledge_folders, exclude=[self.kb_root()], home=self.home, now=self._clock)
         return out
 
@@ -186,13 +192,21 @@ class KnowledgeService:
         m = Mode(mode)
         if not self._run_lock.acquire(blocking=False): raise KnowledgeError(409, "An analysis is already running.")
         self._cancel.clear(); self.running = True; self.progress = Progress()
+        started = []
         try:
+            for on_start, on_end in list(self.run_hooks):
+                try: await on_start(); started.append(on_end)
+                except Exception: pass                    # a hook never stops the analysis
             ocr = None
             if self.ocr_provider is not None:
                 try: ocr = await self.ocr_provider()
                 except Exception: ocr = None
+            describe = None
+            if self.describe_provider is not None and getattr(c, "knowledge_photos", False):
+                try: describe = await self.describe_provider()
+                except Exception: describe = None
             opts = RunOptions(mode=m, max_items=int(max_items or c.knowledge_max_items_per_run),
-                              limits=ChatLimits(lookback_days=c.knowledge_imessage_days, max_window_bytes=c.knowledge_window_bytes, num_ctx=c.knowledge_num_ctx), ocr=ocr)
+                              limits=ChatLimits(lookback_days=c.knowledge_imessage_days, max_window_bytes=c.knowledge_window_bytes, num_ctx=c.knowledge_num_ctx), ocr=ocr, describe=describe)
             def on_progress(p: Progress): self.progress = p
             res = await run_pipeline(conns, self.store, generate, opts, on_progress=on_progress, cancelled=self._cancel.is_set, today=self._clock)
             self.progress = res.progress
@@ -209,6 +223,9 @@ class KnowledgeService:
             return summary
         finally:
             self.running = False; self._run_lock.release()
+            for on_end in started:
+                try: await on_end()
+                except Exception: pass
 
     async def build(self, generate=None) -> dict:
         """(Re)assemble the knowledge base from the stored summaries. Reads no source."""
@@ -223,7 +240,18 @@ class KnowledgeService:
                 try: portrait = _sane_portrait(await generate(prompt, json=False))
                 except Exception: portrait = None                                   # the deterministic fallback line is used
                 if portrait: self.store.set_meta("portrait", portrait); self.store.set_meta("portrait_sig", sig)
-        files = kbvault.plan(notes, portrait=portrait, now=self._clock())
+        try: cached = json.loads(self.store.get_meta("topics") or "{}")
+        except ValueError: cached = {}
+        cached = {k: v for k, v in cached.items() if isinstance(v, str)} if isinstance(cached, dict) else {}
+        emb = None
+        if self.embedder_provider is not None:
+            try: emb = self.embedder_provider()
+            except Exception: emb = None
+        topics, learned = await ktopics.assign(notes, cached, generate, embed=emb.embed if emb is not None else None)            # only new items reach the model
+        live = {n.item_id for n in notes}
+        if {k: v for k, v in learned.items() if k in live} != {k: v for k, v in cached.items() if k in live}:
+            self.store.set_meta("topics", json.dumps({k: v for k, v in learned.items() if k in live}))
+        files = kbvault.plan(notes, portrait=portrait, now=self._clock(), topics=topics)
         report = await asyncio.to_thread(kbvault.publish, self.kb_root(), files)
         self.refresh(force=True)
         return {**report.as_dict(), "notes": len(files), "portrait": "model" if portrait else "fallback"}

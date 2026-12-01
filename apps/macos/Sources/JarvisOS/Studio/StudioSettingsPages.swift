@@ -151,6 +151,9 @@ struct WhatsAppSettingsPage: View {
                     SettingToggleRow(title: "Chat with ArjunOS from WhatsApp", subtitle: stateText(s),
                                      isOn: Binding(get: { s.enabled }, set: { v in Task { await set { try await model.bridge?.setWhatsApp(enabled: v) } } }))
                         .disabled(!s.consented || !s.installed || s.offline)
+                    SettingToggleRow(title: "Stay connected all the time", subtitle: "Off: WhatsApp connects only while ArjunOS scans for knowledge (messages sent meanwhile are answered then). On: replies right away, uses about 120 MB.",
+                                     isOn: Binding(get: { s.alwaysOn ?? false }, set: { v in Task { await set { try await model.bridge?.setWhatsApp(alwaysOn: v) } } }))
+                        .disabled(!s.enabled || s.offline)
                     SettingRow("Your other numbers", subtitle: "Optional, international form, comma-separated (e.g. +4915112345678).") {
                         HStack {
                             TextField("+…", text: $numbers).glassField().frame(width: 220)

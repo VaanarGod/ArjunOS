@@ -46,6 +46,7 @@ class McpToolSession:
         self.mcp, self.catalog, self.cfg, self.trace, self.query = mcp, catalog, cfg, trace, query
         self.mode, self.turn = mode, turn or secrets.token_hex(4)
         self.expanded: set = set()
+        self.memo: dict = {}                       # facts one call leaves for the next in this reply (e.g. the place a lookup found)
         self.executed_n = 0
         self.bad_streak = 0
         self.locked = False
@@ -133,7 +134,9 @@ class McpToolSession:
             self.trace.log("rejected", self.turn, executed=False, name=spec.qualified, reason="needs_card", detail="the tool was only listed by name, so its arguments were shown instead of running it")
             emit({"tool": {"name": spec.qualified, "args": redact(req.arguments), "status": "error", "error": "not run: the assistant needed the tool's arguments first"}})
             return Outcome(f"{spec.qualified} was only listed by name. This is how to call it:\n{render.card(spec, desc_chars=300)}\nCall it again with correct arguments.", False, False, "needs_card", spec)
-        v = validate_args(spec.input_schema, req.arguments)
+        args_in = req.arguments
+        if hasattr(self.mcp, "prepare_args"): args_in = self.mcp.prepare_args(spec.server, spec.name, args_in, self.memo)     # built-in fixes for known servers
+        v = validate_args(spec.input_schema, args_in)
         self.trace.log("validated", self.turn, executed=False, name=spec.qualified, ok=v.ok, errors=v.errors or None, repairs=v.repairs or None, skipped=v.skipped or None,
                        args_as_sent=v.args if v.ok else None)
         if not v.ok:
@@ -157,6 +160,7 @@ class McpToolSession:
         if call_ex is not None:
             r = await call_ex(spec.qualified, args, emit)
             text, executed, ok, status = r.text, r.executed, r.ok, r.status
+            if executed and ok and hasattr(self.mcp, "shape_result"): text = self.mcp.shape_result(spec.server, spec.name, args, text, self.memo)
         else:                                                           # a plain runner: it only returns text, so what really happened cannot be told apart
             text = await self.mcp.call(spec.qualified, args, emit); executed, ok, status = True, True, "done"
         ms = int((time.monotonic() - t0) * 1000)

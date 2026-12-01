@@ -188,6 +188,7 @@ public struct ChatEvent: Codable, Sendable, Equatable {
     public var pageUsed: PageUsed?           // the open browser page was given to the model
     public var vaultUsed: [VaultRef]?        // notes from the Obsidian vault were given to the model
     public var vaultSaved: VaultRef?         // the assistant created a new note in the vault
+    public var knowledgeUsed: [VaultRef]?    // notes from the personal Knowledge base were given to the model (automatic context or a <kb> search)
     public var thinking: Bool?               // a reasoning model is thinking (no visible text yet)
     public var ping: Bool?                   // heartbeat: the bridge is alive and waiting
     public var computerRequest: ComputerRequest?   // the bridge asks the app to look at the screen / do one thing (computer use)

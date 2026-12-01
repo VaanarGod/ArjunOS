@@ -11,7 +11,7 @@ PUBLIC = lambda h: [ipaddress.ip_address("52.149.246.39")]
 class Script:
     """Scripted fake model. Each call consumes the next response (a list of chunks, or an Exception to raise)."""
     def __init__(self, *responses): self.responses, self.calls = list(responses), []
-    def __call__(self, model, msgs):
+    def __call__(self, model, msgs, **opts):
         self.calls.append(list(msgs))
         r = self.responses.pop(0) if self.responses else ["(default)"]
         async def gen():

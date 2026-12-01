@@ -298,6 +298,27 @@
       "stored_at": "STATE/models/tts/kokoro-multi-lang-v1_0",
       "title": "Kokoro voices (54 voices, 9 languages)",
       "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2"
+    },
+    {
+      "dest": "tts/kokoro-multi-lang-v1_0-full",
+      "exact_size": false,
+      "executables": [],
+      "files": [],
+      "homepage": "https://huggingface.co/hexgrad/Kokoro-82M",
+      "id": "tts.kokoro-multi-lang-v1_0-full",
+      "installed": false,
+      "job": null,
+      "kind": "archive",
+      "license": "Apache-2.0 (hexgrad Kokoro-82M)",
+      "min_ram_gb": 0.0,
+      "model": "",
+      "note": "The same Kokoro voices (Jarvis included) at full precision: a bigger download that speaks about 1.6 times faster on Apple Silicon, so replies start sooner.",
+      "purpose": "speech_output",
+      "sha256": "60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4",
+      "size": 349886476,
+      "stored_at": "STATE/models/tts/kokoro-multi-lang-v1_0-full",
+      "title": "Kokoro voices, full model (faster)",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2"
     }
   ],
   "models_dir": "STATE/models",

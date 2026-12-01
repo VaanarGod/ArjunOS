@@ -16,6 +16,7 @@ struct ArjunPhoneApp: App {
                 .onAppear {
                     voice.model = model
                     model.onReply = { text in voice.replied(text) }
+                    model.onDelta = { text in voice.replyGrew(text) }
                 }
         }
         .onChange(of: scenePhase) { _, p in
@@ -294,6 +295,15 @@ struct Bubble: View {
     var body: some View {
         let mine = message.role == "user"
         VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
+            if let photos = message.attachments?.compactMap(\.imageBase64), !photos.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(Array(photos.enumerated()), id: \.offset) { _, b in
+                        if let d = Data(base64Encoded: b), let img = UIImage(data: d) {
+                            Image(uiImage: img).resizable().scaledToFill().frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
+                }
+            }
             if message.content.isEmpty && streaming { TypingDots().padding(12).background(PhoneTheme.surface, in: RoundedRectangle(cornerRadius: 16)) }
             else {
                 Text(LocalizedStringKey(message.content)).textSelection(.enabled).foregroundStyle(PhoneTheme.text)

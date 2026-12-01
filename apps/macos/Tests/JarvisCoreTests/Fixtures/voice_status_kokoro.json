@@ -65,7 +65,18 @@
   "active": "kokoro",
   "speak_replies": true,
   "kokoro_voice": "bm_george",
+  "speed": 1.1,
   "kokoro_voices": [
+   {
+    "id": "xm_jarvis",
+    "sid": 53,
+    "name": "Jarvis",
+    "language": "English (UK)",
+    "gender": "male",
+    "recommended": true,
+    "blend": "Fable 60% + Lewis 40%",
+    "picked": true
+   },
    {
     "id": "af_alloy",
     "sid": 0,
@@ -73,6 +84,7 @@
     "language": "English (US)",
     "gender": "female",
     "recommended": false,
+    "blend": null,
     "picked": false
    },
    {
@@ -82,6 +94,7 @@
     "language": "English (US)",
     "gender": "female",
     "recommended": false,
+    "blend": null,
     "picked": false
    },
    {
@@ -91,6 +104,7 @@
     "language": "English (US)",
     "gender": "female",
     "recommended": true,
+    "blend": null,
     "picked": false
    },
    {
@@ -100,6 +114,7 @@
     "language": "English (UK)",
     "gender": "male",
     "recommended": true,
+    "blend": null,
     "picked": true
    }
   ],

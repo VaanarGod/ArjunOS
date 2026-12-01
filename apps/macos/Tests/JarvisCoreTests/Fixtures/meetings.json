@@ -1,0 +1,16 @@
+{
+  "meetings": [
+    {
+      "app": "Zoom",
+      "duration": 754,
+      "ended": 1764540754.0,
+      "error": null,
+      "id": "a1b2c3d4e5f6",
+      "model": "ollama|qwen3.5:2b",
+      "segments": 2,
+      "started": 1764540000.0,
+      "status": "done",
+      "title": "Release sync"
+    }
+  ]
+}

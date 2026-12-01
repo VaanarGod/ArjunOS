@@ -6,8 +6,8 @@
   "dims": null,
   "indexes": {
     "knowledge": {
-      "chunks": 17,
-      "pending": 17,
+      "chunks": 19,
+      "pending": 19,
       "vectors": 0
     },
     "obsidian": {

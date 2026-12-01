@@ -37,6 +37,8 @@ final class PhoneModel {
     var error: String?
     /// Called with each finished assistant reply (the voice screen speaks it).
     var onReply: ((String) -> Void)?
+    var onDelta: ((String) -> Void)?
+    var pendingPhotos: [Attachment] = []               // photos to send with the next message (voice mode: "what is this?")                   // the reply so far, while it streams (voice mode speaks finished sentences early)
 
     let network = NetworkWatch()
     private let store: ConversationStore?
@@ -163,11 +165,13 @@ final class PhoneModel {
         if current.id == c.id { newConversation() }
     }
 
-    func send(_ text: String) {
+    func send(_ text: String, voice: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !streaming, let c = client else { if client == nil { error = CompanionError.notPaired.localizedDescription }; return }
         guard let model = modelRef else { error = "Pick a model first."; return }
-        current.messages.append(ChatMessage(role: "user", content: t))
+        var asked = ChatMessage(role: "user", content: t)
+        if !pendingPhotos.isEmpty { asked.attachments = pendingPhotos; pendingPhotos = [] }
+        current.messages.append(asked)
         if current.messages.count == 1 { current.title = String(t.prefix(48)) }
         current.messages.append(ChatMessage(role: "assistant", content: "", model: model))
         streaming = true; error = nil
@@ -175,9 +179,9 @@ final class PhoneModel {
         let agent = activeAgent?.id
         streamTask = Task {
             do {
-                for try await ev in c.chat(model: model, messages: history, agent: agent) {
+                for try await ev in c.chat(model: model, messages: history, agent: agent, voice: voice) {
                     switch ev {
-                    case .delta(let d): current.messages[current.messages.count - 1].content += d
+                    case .delta(let d): current.messages[current.messages.count - 1].content += d; onDelta?(current.messages[current.messages.count - 1].content)
                     case .error(let e): error = e
                     case .done: break
                     }

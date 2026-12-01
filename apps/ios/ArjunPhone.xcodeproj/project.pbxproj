@@ -201,7 +201,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = ArjunOS;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown by ArjunOS on your Mac.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown by ArjunOS on your Mac, and take photos to ask about in voice mode.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Talk to ArjunOS on your Mac over your Wi-Fi or Tailscale.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk to ArjunOS. Your voice is turned into text on this iPhone, or by your own Mac if you choose that.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn what you say into text on this iPhone.";
@@ -227,7 +227,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = ArjunOS;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown by ArjunOS on your Mac.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown by ArjunOS on your Mac, and take photos to ask about in voice mode.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Talk to ArjunOS on your Mac over your Wi-Fi or Tailscale.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk to ArjunOS. Your voice is turned into text on this iPhone, or by your own Mac if you choose that.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn what you say into text on this iPhone.";

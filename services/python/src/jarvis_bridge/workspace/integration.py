@@ -64,6 +64,9 @@ class Workspace:
         from .tailscale import Tailscale
         self.tailscale = Tailscale(Path(state_dir), getattr(svc, "policy", None), audit=audit)   # fixed commands only; system-changing ones need approval
         self._ts_task = None
+        from ..meetings.service import Meetings, make_llm_for                 # Work → Meetings: local transcripts and notes of calls
+        self.meetings = Meetings(state_dir, engines=lambda: getattr(svc, "voice", None), llm_for=make_llm_for(svc), audit=audit,
+                                 default_model=lambda: getattr(getattr(getattr(svc, "settings", None), "value", None), "knowledge_model", "") or "")
 
     # provider lookup for "cloud:<id>" endpoint keys
     def provider(self, key: str):
@@ -108,6 +111,8 @@ class Workspace:
         from . import tailscale as tailscale_mod
         app.include_router(tailscale_mod.router(self.tailscale))
         app.include_router(calendar_routes.router(self))
+        from ..meetings import routes as meetings_routes
+        app.include_router(meetings_routes.router(self.meetings))
 
     def audit(self, *, decision: str, target: str | None = None, detail: dict | None = None):
         a = getattr(self.svc, "audit", None)

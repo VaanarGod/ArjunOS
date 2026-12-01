@@ -101,13 +101,21 @@ public struct CompanionClient: Sendable {
     struct ModelList: Decodable { var models: [CompanionModel] }
     public func models() async throws -> [CompanionModel] { try await get("/api/companion/models", as: ModelList.self).models }
 
-    struct ChatBody: Encodable { struct M: Encodable { var role: String; var content: String }; var model: String; var messages: [M]; var agent: String? }
+    struct ChatBody: Encodable { struct M: Encodable { var role: String; var content: String; var images: [String]? }; var model: String; var messages: [M]; var agent: String?; var voice: Bool? }
     public enum ChatEvent: Sendable, Equatable { case delta(String), done, error(String) }
+    /// Photos per message the Mac accepts (each a JPEG, base64).
+    public static let maxImages = 4
 
     /// Streams one answer. `messages` are the conversation so far (user / assistant), oldest first.
     /// `agent` (optional) is one of the Mac's agents shared with the phone: its instructions are used, never its tools.
-    public func chat(model: String, messages: [ChatMessage], agent: String? = nil) -> AsyncThrowingStream<ChatEvent, Error> {
-        let body = ChatBody(model: model, messages: messages.filter { $0.role == "user" || $0.role == "assistant" }.suffix(40).map { .init(role: $0.role, content: $0.content) }, agent: agent)
+    /// `voice`: the answer will be spoken, so the Mac asks for a short, spoken-style reply without hidden reasoning first.
+    public func chat(model: String, messages: [ChatMessage], agent: String? = nil, voice: Bool = false) -> AsyncThrowingStream<ChatEvent, Error> {
+        let kept = Array(messages.filter { $0.role == "user" || $0.role == "assistant" }.suffix(40))
+        let body = ChatBody(model: model, messages: kept.enumerated().map { i, m in
+            // photos go with the user's message; only those in the last few turns are sent again (follow-up questions about them still work)
+            let pics = m.role == "user" && i >= kept.count - 4 ? (m.attachments ?? []).compactMap { $0.kind == "image" ? $0.imageBase64 : nil } : []
+            return .init(role: m.role, content: m.content, images: pics.isEmpty ? nil : Array(pics.prefix(Self.maxImages)))
+        }, agent: agent, voice: voice ? true : nil)
         let session = self.session
         let req: URLRequest? = try? request("/api/companion/chat", method: "POST", body: try? JSONEncoder().encode(body), timeout: 600)
         return AsyncThrowingStream { continuation in

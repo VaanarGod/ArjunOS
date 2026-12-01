@@ -222,4 +222,8 @@ def build_sources(selection: list, *, exclude: list | None = None, home: str | P
         if str(root) in seen: continue                                                # duplicate paths never inflate the source count
         seen.add(str(root))
         out.append(FilesSource(root, label, root_id=rid, max_age=age, exclude=exclude, now=now))
+    # ArjunOS: a chosen folder that holds another chosen one (e.g. the home folder and Downloads) skips it, so no file is read twice
+    roots = [s.root for s in out]
+    for s in out:
+        s.exclude += [Path(r).resolve() for r in roots if r != s.root and Path(s.root).resolve() in Path(r).resolve().parents]
     return out

@@ -7,6 +7,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
     private var observers: [NSObjectProtocol] = []
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        CursorIndicatorWorkaround.apply()          // before any text field exists; see the file for the macOS crash it avoids
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A bare `swift run` executable has no bundle, so macOS would not give it keyboard focus. Force a regular,
         // frontmost app. (The packaged .app gets this automatically; this keeps dev runs working.)

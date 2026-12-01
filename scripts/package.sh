@@ -87,8 +87,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>NSMicrophoneUsageDescription</key><string>Push-to-talk: ArjunOS listens only while you hold the mic button, turns your speech into text on this Mac and deletes the recording. Websites in the built-in browser can ask too, only after you allow it.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Push-to-talk: ArjunOS listens only while you hold the mic button, turns your speech into text on this Mac and deletes the recording. Meetings: only after you press Transcribe, your side of the call is recorded and transcribed on this Mac. Websites in the built-in browser can ask too, only after you allow it.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>When no local speech model is installed, push-to-talk can use Apple's on-device speech recognition. Your voice is not sent to Apple.</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>Only if you turn on Photos in Knowledge sources: ArjunOS looks at your photos on this Mac to write short notes about your days. Nothing is uploaded.</string>
   <key>NSCameraUsageDescription</key><string>Only if a website you open in the built-in browser asks to use your camera, and only after you allow it. ArjunOS itself never uses the camera.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Lets the ArjunOS iPhone app reach this Mac over your Wi-Fi after you pair it. Nothing else on your network is contacted.</string>
   <key>NSBonjourServices</key><array><string>_arjunos._tcp</string></array>

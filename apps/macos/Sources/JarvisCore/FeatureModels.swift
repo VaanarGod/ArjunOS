@@ -105,6 +105,8 @@ public struct KnowledgeSettings: Codable, Sendable, Equatable {
     public var knowledgeWhatsapp: Bool
     public var knowledgeWhatsappChats: [String]
     public var knowledgeNotes: Bool
+    public var knowledgePhotos: Bool?            // photos the app exported with PhotoKit (Knowledge/PhotosExport.swift)
+    public var knowledgePhotosDays: Int?
     public var knowledgeImessageDays: Int
     public var knowledgeFolders: [String]
     public var knowledgeModel: String
@@ -128,6 +130,8 @@ public struct KnowledgeSettingsPatch: Encodable, Sendable, Equatable {
     public var knowledgeWhatsapp: Bool?
     public var knowledgeWhatsappChats: [String]?
     public var knowledgeNotes: Bool?
+    public var knowledgePhotos: Bool?
+    public var knowledgePhotosDays: Int?
     public var knowledgeImessageDays: Int?
     public var knowledgeFolders: [String]?
     public var knowledgeModel: String?
@@ -356,6 +360,8 @@ public struct VoiceEngineInfo: Codable, Sendable, Equatable, Identifiable {
     public var via: String?                 // whisper.cpp | sherpa-onnx | macOS
     public var offer: [String]              // download ids that would make it ready, in order
     public var whisperCpp: String?
+    public var fullModel: Bool?             // Kokoro: the faster full-precision model is the one in use
+    public var faster: [String]?            // Kokoro: the download that would make it faster
 }
 public struct WhisperSizeInfo: Codable, Sendable, Equatable, Identifiable {
     public var id: String                   // base.en | small.en | medium.en | large-v3-turbo | large-v3
@@ -371,6 +377,7 @@ public struct KokoroVoiceInfo: Codable, Sendable, Equatable, Identifiable {
     public var gender: String
     public var recommended: Bool
     public var picked: Bool
+    public var blend: String?               // a mixed voice (e.g. "Fable 60% + Lewis 40%"); nil for Kokoro's own voices
 }
 public struct VoiceSide: Codable, Sendable, Equatable {
     public var setting: String              // auto | whisper | parakeet | apple   /  auto | kokoro | piper | apple
@@ -382,6 +389,7 @@ public struct VoiceSide: Codable, Sendable, Equatable {
     public var whisperModels: [WhisperSizeInfo]?
     public var kokoroVoice: String?         // voice output only: the Kokoro voice used for replies
     public var kokoroVoices: [KokoroVoiceInfo]?
+    public var speed: Double?               // voice output only: how fast local voices speak (1 = normal)
     public func engine(_ id: String) -> VoiceEngineInfo? { engines.first { $0.id == id } }
 }
 public struct VoiceStatus: Codable, Sendable, Equatable { public var stt: VoiceSide; public var tts: VoiceSide }
@@ -411,5 +419,45 @@ public enum VoicePlan {
         s = s.replacingOccurrences(of: #"[`*_~>|]"#, with: " ", options: .regularExpression)
         s = s.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    /// For a reply that is still arriving: the next stretch of `raw` (from character `offset`) that ends at a finished sentence,
+    /// and where it ends. The first piece is one sentence so the voice starts early; later ones take every finished sentence so far.
+    /// Nothing inside an unclosed code block. With `final`, whatever is left. Returns nil when nothing is ready yet.
+    public static func readyPiece(_ raw: String, from offset: Int, final: Bool) -> (text: String, end: Int)? {
+        let chars = Array(raw)
+        guard offset < chars.count else { return nil }
+        if final { return (String(chars[offset...]), chars.count) }
+        var fences = 0, i = 0, cut: Int? = nil
+        while i < chars.count - 1 {
+            if chars[i] == "`" && i + 2 < chars.count && chars[i + 1] == "`" && chars[i + 2] == "`" { fences += 1; i += 3; continue }
+            if i >= offset, fences % 2 == 0, chars[i] == "\n" || (".!?".contains(chars[i]) && chars[i + 1].isWhitespace) {
+                let len = i + 1 - offset
+                if len >= 12 || chars[i] == "\n" { cut = i + 1; if offset == 0 { break } }       // the first piece: one sentence is enough
+            }
+            i += 1
+        }
+        guard let end = cut else { return nil }
+        return (String(chars[offset..<end]), end)
+    }
+    /// Spoken text in pieces: the first sentence alone (so the voice starts quickly), then sentences grouped up to about `size` characters.
+    /// While one piece plays, the next one is being made.
+    public static func chunks(_ text: String, size: Int = 320) -> [String] {
+        var sentences: [String] = [], cur = ""
+        for ch in text {
+            cur.append(ch)
+            if ".!?;:…".contains(ch) || ch == "\n" { sentences.append(cur); cur = "" }
+        }
+        if !cur.isEmpty { sentences.append(cur) }
+        var out: [String] = [], group = ""
+        for s in sentences.map({ $0.trimmingCharacters(in: .whitespaces) }) where !s.isEmpty {
+            if out.isEmpty && group.isEmpty { out.append(s); continue }
+            if !group.isEmpty && group.count + s.count + 1 > size { out.append(group); group = "" }
+            group += group.isEmpty ? s : " " + s
+        }
+        if !group.isEmpty { out.append(group) }
+        // fold tiny fragments ("Hi." "3.") into the next piece so the voice doesn't stutter
+        var merged: [String] = []
+        for p in out { if let last = merged.last, last.count < 12, merged.count > 0 { merged[merged.count - 1] = last + " " + p } else { merged.append(p) } }
+        return merged
     }
 }

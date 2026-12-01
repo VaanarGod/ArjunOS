@@ -42,6 +42,7 @@ class RunOptions:
     retry_delay: float = 2.0
     limits: ChatLimits = field(default_factory=ChatLimits)
     ocr: Callable | None = None              # async (pages) -> text: reads a scanned PDF's page pictures with a local vision model (None = skip scans)
+    describe: Callable | None = None         # async (prompt, image_b64) -> text: the knowledge model looking at photos (None = Apple's labels only)
 
 
 @dataclass
@@ -87,10 +88,13 @@ async def run(connectors: list, store: CycleStore, generate: Generate, opts: Run
     marks = {} if opts.mode == Mode.INITIAL else store.connector_marks()
     emit = on_progress or (lambda _p: None)
 
-    for conn in connectors:
+    for n, conn in enumerate(connectors):
         if cancelled(): res.cancelled = True; break
         p.source = conn.kind
         src_started = time.monotonic()
+        # ArjunOS: each source gets a fair share of the items left in this run (what one leaves unused goes to the next), so busy
+        # message sources listed first can't use up the whole run and starve the folders listed after them.
+        share_end = p.done + max(1, (opts.max_items - p.done) // (len(connectors) - n))
         try:
             buckets = await asyncio.to_thread(conn.buckets, marks)
         except SourceError as e:
@@ -128,7 +132,7 @@ async def run(connectors: list, store: CycleStore, generate: Generate, opts: Run
             finished = True
             for key, cand in work:
                 if cancelled(): res.cancelled = True; finished = False; break
-                if p.done >= opts.max_items: res.capped = True; finished = False; stop_source = True; break
+                if p.done >= opts.max_items or p.done >= share_end: res.capped = True; finished = False; stop_source = True; break
                 if time.monotonic() - src_started > opts.source_seconds: res.capped = True; finished = False; stop_source = True; break
 
                 draft: NoteDraft | None = None
@@ -141,6 +145,11 @@ async def run(connectors: list, store: CycleStore, generate: Generate, opts: Run
                     try: art.text = (await opts.ocr(art.images) or "")[:8000]       # scanned PDF: read the pages with a vision model on this Mac
                     except asyncio.CancelledError: raise
                     except Exception: pass                                           # unreadable scan: judged on what there is (usually junk)
+                if art is not None and cand.kind == "photo" and getattr(art, "images", None) and opts.describe is not None:
+                    from .photos import describe_day
+                    try: art.text = (await describe_day(art, opts.describe)) or art.text                # Apple's on-device labels stay the fallback
+                    except asyncio.CancelledError: raise
+                    except Exception: pass
                 if art is not None:
                     out = None
                     while out is None:                                  # a model failure retries the SAME item; the pointer never advances past an unjudged item

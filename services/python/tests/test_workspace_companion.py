@@ -29,12 +29,12 @@ def test_tokens_are_hashed_and_revocable(tmp_path):
 
 class Prov:
     local = True
-    def __init__(self): self.seen = None
+    def __init__(self): self.seen = None; self.opts = None
     async def list_models(self):
         class M: id = "llama3"; local = True
         return [M()]
     async def chat_stream(self, model, msgs, **o):
-        self.seen = msgs
+        self.seen = msgs; self.opts = o
         yield ChatChunk(delta="Hel"); yield ChatChunk(delta="lo"); yield ChatChunk(done=True)
 
 
@@ -78,6 +78,18 @@ def test_listener_is_chat_only_and_guarded(tmp_path):
     evs = [json.loads(l[6:]) for l in r.text.splitlines() if l.startswith("data: ")]
     assert "".join(e.get("delta", "") for e in evs) == "Hello" and evs[-1] == {"done": True} and ws.finished == ["llama3"]
     assert c.post("/api/companion/chat", headers=H, json={"model": "ollama|x", "messages": [{"role": "system", "content": "x"}]}).status_code == 422
+    assert ws.prov.opts == {} and ws.prov.seen[0].role == "user"                                        # a typed chat: unchanged
+    c.post("/api/companion/chat", headers=H, json={"model": "ollama|llama3", "messages": [{"role": "user", "content": "hi"}], "voice": True})
+    assert ws.prov.opts == {"think": False} and ws.prov.seen[0].role == "system" and "spoken" in ws.prov.seen[0].content
+    import base64
+    jpg = base64.b64encode(b"\xff\xd8\xff\xe0" + b"\x00" * 64).decode()
+    r = c.post("/api/companion/chat", headers=H, json={"model": "ollama|llama3", "voice": True, "messages": [{"role": "user", "content": "what is this?", "images": [jpg]}]})
+    assert r.status_code == 200 and ws.prov.seen[-1].images_b64 == (jpg,)                               # a photo goes to the model with the question
+    bad = base64.b64encode(b"<svg onload=x>" + b"\x00" * 30).decode()
+    assert c.post("/api/companion/chat", headers=H, json={"model": "ollama|llama3", "messages": [{"role": "user", "content": "x", "images": [bad]}]}).status_code == 422
+    assert c.post("/api/companion/chat", headers=H, json={"model": "ollama|llama3", "messages": [{"role": "user", "content": "x", "images": [jpg] * 5}]}).status_code == 422
+    assert c.post("/api/companion/chat", headers=H, json={"model": "ollama|llama3", "messages": [{"role": "user", "content": "x", "images": [jpg] * 3},
+                                                                                                {"role": "user", "content": "y", "images": [jpg] * 2}]}).status_code == 413
     for p in ("/v1/chat", "/v1/computer/status", "/v1/mail/messages", "/v1/files/extract"):
         assert c.get(p, headers=H).status_code == 404                                                  # nothing else is exposed
 

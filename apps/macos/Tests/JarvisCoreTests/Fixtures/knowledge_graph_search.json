@@ -1,17 +1,17 @@
 {
   "results": [
     {
-      "excerpt": "Everything kept from 2026-01, newest first. - Jan 29: [[Alex Rivera]]: **Birthday**: Alex's birthday dinner is on the 14th.",
-      "path": "Timeline/2026-01.md",
-      "score": 0.0,
-      "title": "2026-01",
-      "title_match": false
-    },
-    {
       "excerpt": "- Mar 07, 2026, **Moving plans**: Alex is helping move on Saturday. - Jan 29, 2026, **Birthday**: Alex's birthday dinner is on the 14th.",
       "path": "People/Alex Rivera.md",
       "score": 0.0,
       "title": "Alex Rivera",
+      "title_match": false
+    },
+    {
+      "excerpt": "\u2026hike in April. - Jan 29, 2026: [[Alex Rivera]]: **Birthday**: Alex's birthday dinner is on the 14th.",
+      "path": "Topics/Conversations.md",
+      "score": 0.0,
+      "title": "Conversations",
       "title_match": false
     }
   ]

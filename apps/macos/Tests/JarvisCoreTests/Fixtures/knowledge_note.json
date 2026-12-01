@@ -1,13 +1,22 @@
 {
-  "backlinks": [],
-  "body": "# 2026-03\n\nEverything kept from 2026-03, newest first.\n\n- Mar 08: [[Work]]: **Roadmap**: Roadmap draft for the quarter.\n- Mar 07: [[Alex Rivera]]: **Moving plans**: Alex is helping move on Saturday.\n- Mar 05: [[Priya Shah]]: **Thesis**: Priya asked for feedback on the thesis.\n- Mar 02: [[Hiking Club]]: **Trip**: The club plans a hike in April.",
-  "category": "Timeline",
-  "folder": "Timeline",
-  "links": [
+  "backlinks": [
     {
-      "name": "Work",
-      "path": "Notes/Work.md"
+      "path": "Groups/Hiking Club.md",
+      "title": "Hiking Club"
     },
+    {
+      "path": "People/Alex Rivera.md",
+      "title": "Alex Rivera"
+    },
+    {
+      "path": "People/Priya Shah.md",
+      "title": "Priya Shah"
+    }
+  ],
+  "body": "# Conversations\n\nEverything kept about Conversations: 4 conversation slices.\n\n## Newest first\n- Mar 07, 2026: [[Alex Rivera]]: **Moving plans**: Alex is helping move on Saturday.\n- Mar 05, 2026: [[Priya Shah]]: **Thesis**: Priya asked for feedback on the thesis.\n- Mar 02, 2026: [[Hiking Club]]: **Trip**: The club plans a hike in April.\n- Jan 29, 2026: [[Alex Rivera]]: **Birthday**: Alex's birthday dinner is on the 14th.",
+  "category": "Topics",
+  "folder": "Topics",
+  "links": [
     {
       "name": "Alex Rivera",
       "path": "People/Alex Rivera.md"
@@ -23,9 +32,9 @@
   ],
   "mtime": 0.0,
   "origin": "arjunos",
-  "path": "Timeline/2026-03.md",
-  "size": 346,
+  "path": "Topics/Conversations.md",
+  "size": 424,
   "tags": [],
-  "title": "2026-03",
+  "title": "Conversations",
   "truncated": false
 }

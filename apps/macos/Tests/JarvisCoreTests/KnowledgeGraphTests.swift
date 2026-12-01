@@ -17,9 +17,9 @@ final class KnowledgeGraphTests: XCTestCase {
     func testGraphMetaDecodesFromTheRealBridge() throws {
         let m = try decode(KGGraphMeta.self, "knowledge_graph")
         XCTAssertEqual(m.exists, true); XCTAssertEqual(m.unchanged, false); XCTAssertEqual(m.truncated, false); XCTAssertEqual(m.indexing, false)
-        XCTAssertEqual(m.stats?.notes, 10); XCTAssertEqual(m.stats?.links, 7); XCTAssertEqual(m.stats?.unresolved, 1); XCTAssertEqual(m.total, 10)
+        XCTAssertEqual(m.stats?.notes, 10); XCTAssertEqual(m.stats?.links, 6); XCTAssertEqual(m.stats?.unresolved, 1); XCTAssertEqual(m.total, 10)
         XCTAssertEqual(m.categories?.first?.name, "Overview")
-        XCTAssertEqual(m.categories?.map { $0.name }, ["Overview", "People", "Groups", "Documents", "Notes", "Timeline", "Loose notes"])
+        XCTAssertEqual(m.categories?.map { $0.name }, ["Overview", "Topics", "People", "Groups", "Documents", "Notes", "Loose notes"])
         XCTAssertEqual(m.categories?.first { $0.name == "People" }?.color, "#5AA9FF")
         XCTAssertEqual(m.tags?.first?.tag, "ideas")
     }
@@ -32,7 +32,7 @@ final class KnowledgeGraphTests: XCTestCase {
     func testRawGraphIsValidJSONWithNodesAndEdgesForTheWebPage() throws {
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("knowledge_graph")) as? [String: Any])
         let nodes = try XCTUnwrap(obj["nodes"] as? [[String: Any]]), edges = try XCTUnwrap(obj["edges"] as? [[Int]])
-        XCTAssertEqual(nodes.count, 10); XCTAssertEqual(edges.count, 15)
+        XCTAssertEqual(nodes.count, 10); XCTAssertEqual(edges.count, 14)
         for key in ["id", "title", "category", "tags", "origin", "role", "degree"] { XCTAssertTrue(nodes[0][key] != nil, "the page needs \(key)") }
         for e in edges {
             XCTAssertEqual(e.count, 3)
@@ -43,7 +43,7 @@ final class KnowledgeGraphTests: XCTestCase {
 
     func testNoteDecodesWithLinksAndBacklinks() throws {
         let n = try decode(KGNote.self, "knowledge_note")
-        XCTAssertEqual(n.path, "Timeline/2026-03.md"); XCTAssertEqual(n.title, "2026-03"); XCTAssertEqual(n.category, "Timeline"); XCTAssertEqual(n.origin, "arjunos")
+        XCTAssertEqual(n.path, "Topics/Conversations.md"); XCTAssertEqual(n.title, "Conversations"); XCTAssertEqual(n.category, "Topics"); XCTAssertEqual(n.origin, "arjunos")
         XCTAssertFalse(n.body.isEmpty); XCTAssertFalse(n.truncated)
         XCTAssertTrue(n.links.contains { $0.name == "Alex Rivera" && $0.path == "People/Alex Rivera.md" })
     }
@@ -58,8 +58,8 @@ final class KnowledgeGraphTests: XCTestCase {
     func testSearchHitsDecode() throws {
         struct R: Decodable { let results: [KGSearchHit] }
         let r = try decode(R.self, "knowledge_graph_search")
-        XCTAssertEqual(r.results.map { $0.path }, ["Timeline/2026-01.md", "People/Alex Rivera.md"])
-        XCTAssertTrue(r.results[1].excerpt.lowercased().contains("birthday"))
+        XCTAssertEqual(r.results.map { $0.path }, ["People/Alex Rivera.md", "Topics/Conversations.md"])
+        XCTAssertTrue(r.results.contains { $0.excerpt.lowercased().contains("birthday") })
     }
 
     // MARK: Encoding

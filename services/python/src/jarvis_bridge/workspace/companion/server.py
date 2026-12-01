@@ -4,19 +4,21 @@
 # loopback-only.
 """Remote access: a second, chat-only listener for paired phones on home Wi-Fi or Tailscale."""
 from __future__ import annotations
-import asyncio, contextlib, json, time
+import asyncio, base64, binascii, contextlib, json, time
 from collections import defaultdict, deque
 from pathlib import Path
 from typing import AsyncIterator, Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from ...inference.base import ChatMessage
 from ..cloud.presets import is_cloud_key
 from .pairing import TokenStore, valid_client_host
 
 PAGE = Path(__file__).with_name("web.html")
 MAX_BODY = 512 * 1024
+MAX_IMAGE_B64 = 2_800_000                       # one photo, base64 (about 2 MB of JPEG; the phone sends ~1280 px JPEGs well under this)
+MAX_CHAT = 12 * 1024 * 1024                     # a chat request with up to four photos
 MAX_AUDIO = 8 * 1024 * 1024                     # push-to-talk recordings (16 kHz mono WAV: about four minutes)
 FAIL_WINDOW, FAIL_LIMIT = 300, 10
 
@@ -24,12 +26,29 @@ FAIL_WINDOW, FAIL_LIMIT = 300, 10
 class Msg(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(max_length=40_000)
+    images: list[str] | None = Field(default=None, max_length=4)      # photos with a user message: JPEG or PNG, base64 (voice mode "what is this?")
+
+    @field_validator("images")
+    @classmethod
+    def _pictures_only(cls, v):
+        if not v: return None
+        for b in v:
+            if len(b) > MAX_IMAGE_B64: raise ValueError("photo too large")
+            try: head = base64.b64decode(b[:24], validate=True)
+            except (binascii.Error, ValueError): raise ValueError("photos must be base64")
+            if not (head.startswith(b"\xff\xd8\xff") or head.startswith(b"\x89PNG")): raise ValueError("photos must be JPEG or PNG")
+        return v
 
 
 class ChatIn(BaseModel):
     model: str = Field(pattern=r"^[^|]{1,200}\|[^|]{1,300}$")
     messages: list[Msg] = Field(min_length=1, max_length=80)
     agent: str | None = Field(default=None, max_length=80)      # an agent's instructions only; phones never get tools
+    voice: bool = False                                         # voice mode: the reply is spoken, so no hidden reasoning and a spoken style
+
+
+VOICE_STYLE = ("This conversation is spoken aloud. Answer the way you would say it: short, natural sentences, the most useful part first, "
+               "no tables, lists or code unless asked. Keep it brief unless the user asks for detail.")
 
 
 class SpeakIn(BaseModel):
@@ -57,7 +76,7 @@ def create_companion_app(ws, tokens: TokenStore) -> FastAPI:
         origin = request.headers.get("origin")
         if origin and origin != f"http://{request.headers.get('host')}": return JSONResponse({"error": "cross-origin"}, 403)
         try:
-            limit = MAX_AUDIO if request.url.path == "/api/companion/voice/transcribe" else MAX_BODY
+            limit = MAX_AUDIO if request.url.path == "/api/companion/voice/transcribe" else MAX_CHAT if request.url.path == "/api/companion/chat" else MAX_BODY
             if int(request.headers.get("content-length", "0")) > limit: return JSONResponse({"error": "too large"}, 413)
         except ValueError: return JSONResponse({"error": "bad length"}, 400)
         if request.url.path == "/" or request.url.path == "/manifest.json":
@@ -192,19 +211,22 @@ def create_companion_app(ws, tokens: TokenStore) -> FastAPI:
         try: prov = ws.svc.provider_for(key)
         except Exception: raise HTTPException(404, "That model isn't available.")
         if not getattr(prov, "local", True) and not is_cloud_key(key): raise HTTPException(409, "That provider isn't allowed from a phone.")
-        msgs = [ChatMessage(m.role, m.content) for m in c.messages]
+        if sum(len(m.images or ()) for m in c.messages) > 4: raise HTTPException(413, "At most 4 photos at a time.")
+        msgs = [ChatMessage(m.role, m.content, images_b64=tuple(m.images or ()) if m.role == "user" else ()) for m in c.messages]
         if c.agent:
             studio = getattr(ws.svc, "studio", None)
             a = _safe(lambda: studio.specialists.get(c.agent)) if studio and sharing() else None
             if a is None: raise HTTPException(404, "That agent isn't shared with this phone.")
             if a.get("system_prompt"): msgs.insert(0, ChatMessage("system", a["system_prompt"]))
+        if c.voice: msgs.insert(0, ChatMessage("system", VOICE_STYLE))
+        opts = {"think": False} if c.voice else {}                     # a thinking model otherwise reasons silently before the first spoken word
         stream = lambda mdl, ms, **o: prov.chat_stream(mdl, ms, **o)
         turn = ws.turn(key, stream, model, msgs)                       # skills and learning, same as the Mac; no tools at all
         ws.audit(decision="remote_chat", target=request.state.device["id"])
 
         async def sse() -> AsyncIterator[str]:
             try:
-                async for ch in prov.chat_stream(model, turn.messages):
+                async for ch in prov.chat_stream(model, turn.messages, **opts):
                     if getattr(ch, "error", None):
                         ev = {"error": str(ch.error)}; turn.see(ev); yield "data: " + json.dumps(ev) + "\n\n"; break
                     if ch.delta:

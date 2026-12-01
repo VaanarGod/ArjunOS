@@ -137,13 +137,13 @@ extension BridgeClient {
     }
     struct VoiceSettingsBody: Encodable {
         var voiceStt: String?; var voiceTts: String?; var voiceSpeakReplies: Bool?; var voiceWhisperModel: String?
-        var voiceKokoroVoice: String?; var voiceKokoroList: [String]?
+        var voiceKokoroVoice: String?; var voiceKokoroList: [String]?; var voiceSpeed: Double?
     }
     @discardableResult
     public func updateVoiceSettings(stt: String? = nil, tts: String? = nil, speakReplies: Bool? = nil, whisperModel: String? = nil,
-                                    kokoroVoice: String? = nil, kokoroList: [String]? = nil) async throws -> AppSettings {
+                                    kokoroVoice: String? = nil, kokoroList: [String]? = nil, speed: Double? = nil) async throws -> AppSettings {
         try await send("PUT", "/v1/settings", body: VoiceSettingsBody(voiceStt: stt, voiceTts: tts, voiceSpeakReplies: speakReplies, voiceWhisperModel: whisperModel,
-                                                                     voiceKokoroVoice: kokoroVoice, voiceKokoroList: kokoroList))
+                                                                     voiceKokoroVoice: kokoroVoice, voiceKokoroList: kokoroList, voiceSpeed: speed))
     }
 
     private func rawSend(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {

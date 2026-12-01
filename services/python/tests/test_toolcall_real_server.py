@@ -88,7 +88,7 @@ async def test_current_weather_in_cary_is_answered_from_the_real_servers_real_re
         paths = [r["path"] for r in stub.requests]
         assert paths == ["/v1/search", "/v1/forecast"]                                                 # the server really made exactly the two upstream calls the model's calls required
         assert stub.requests[0]["query"]["name"] == "Cary, North Carolina"
-        assert stub.requests[1]["query"]["latitude"] == "35.79154" and stub.requests[1]["query"]["longitude"] == "-78.78112" and stub.requests[1]["query"]["current"] == "temperature_2m"
+        assert stub.requests[1]["query"]["latitude"] == "35.79154" and stub.requests[1]["query"]["longitude"] == "-78.78112" and stub.requests[1]["query"]["current"].startswith("temperature_2m")
         rows = m.trace.entries(limit=2000)
         ex = [r for r in rows if r["kind"] == "executed"]
         assert [(r["name"], r["status"], r["executed"], r["ok"]) for r in ex] == [("open-meteo.geocoding", "done", True, True), ("open-meteo.weather_forecast", "done", True, True)]
@@ -137,7 +137,7 @@ async def test_invalid_arguments_never_reach_the_real_server(tmp_path):
         svc, model, ev = await chat(tmp_path, m, policy, mode="native")
         told = tool_messages(model.sent[1][0])[0].content
         assert "was NOT run" in told and "allowed values" in told and "temperature_2m" in told
-        assert [r["path"] for r in stub.requests] == ["/v1/forecast"] and stub.requests[0]["query"]["current"] == "temperature_2m"     # only the corrected call got through
+        assert [r["path"] for r in stub.requests] == ["/v1/forecast"] and stub.requests[0]["query"]["current"].startswith("temperature_2m")     # only the corrected call got through
         kinds = [r["kind"] for r in m.trace.entries(limit=2000) if r["kind"] in ("rejected", "executed")]
         assert kinds == ["rejected", "executed"]
     finally:

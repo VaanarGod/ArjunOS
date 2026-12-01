@@ -1,0 +1,17 @@
+{
+  "app": "Zoom",
+  "audio_dir": "STATE/meetings/a1b2c3d4e5f6",
+  "duration": 0,
+  "ended": 1764540754.0,
+  "error": null,
+  "files": {
+    "others": "STATE/meetings/a1b2c3d4e5f6/others.wav",
+    "you": "STATE/meetings/a1b2c3d4e5f6/you.wav"
+  },
+  "id": "a1b2c3d4e5f6",
+  "model": null,
+  "segments": 0,
+  "started": 1764540000.0,
+  "status": "recording",
+  "title": "Zoom meeting"
+}

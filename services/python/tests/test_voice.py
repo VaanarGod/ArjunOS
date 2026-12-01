@@ -147,7 +147,7 @@ def test_output_parsing_and_speech_text():
 
 def test_voice_catalog_is_pinned_licensed_and_checked():
     items = {i.id: i for i in CATALOG if i.purpose.startswith("speech")}
-    assert set(items) == {"tool.sherpa-onnx", "stt.whisper-base.en", "stt.parakeet-tdt-0.6b-v2", "tts.piper-libritts_r-medium", "tts.kokoro-multi-lang-v1_0"} | {f"stt.whisper-ggml-{w}" for w in WHISPER_SIZES}
+    assert set(items) == {"tool.sherpa-onnx", "stt.whisper-base.en", "stt.parakeet-tdt-0.6b-v2", "tts.piper-libritts_r-medium", "tts.kokoro-multi-lang-v1_0", "tts.kokoro-multi-lang-v1_0-full"} | {f"stt.whisper-ggml-{w}" for w in WHISPER_SIZES}
     for i in items.values():
         assert i.license and i.size > 0
         urls = [f[0] for f in i.files] if i.kind == "files" else [i.url]

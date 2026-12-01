@@ -92,6 +92,7 @@ private struct ServerCard: View {
         switch server.state {
         case "ready": return ("Connected", .green)
         case "connecting": return ("Connecting…", .yellow)
+        case "sleeping": return ("Starts when needed", .secondary)
         case "failed": return ("Failed", .red)
         default: return (server.approved ? "Not connected" : "Needs approval", server.approved ? Color.secondary : Color.orange)
         }
@@ -116,7 +117,7 @@ private struct ServerCard: View {
             if server.state == "failed", !server.logTail.isEmpty {
                 DisclosureGroup("Server log") { Text(server.logTail.joined(separator: "\n")).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.font(.caption)
             }
-            if server.state == "ready" { toolsList }
+            if server.state == "ready" || server.state == "sleeping" { toolsList }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .liquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -126,7 +127,7 @@ private struct ServerCard: View {
         HStack(spacing: 8) {
             if server.error == nil {
                 if !server.approved { Button("Review & connect…", action: onApprove).buttonStyle(.borderedProminent) }
-                else if server.state == "ready" { Button("Disconnect") { Task { onError(await model.disconnectMCP(server.name)) } } }
+                else if server.state == "ready" || server.state == "sleeping" { Button("Disconnect") { Task { onError(await model.disconnectMCP(server.name)) } } }
                 else if server.enabled { Button("Connect") { Task { onError(await model.connectMCP(server.name)) } } }
             }
             Button("Edit", action: onEdit)

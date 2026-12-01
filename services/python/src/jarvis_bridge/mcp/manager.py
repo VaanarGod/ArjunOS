@@ -2,7 +2,10 @@
 
   stdio:  {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/me/Documents"], "env": {"K": "v"}}
   http :  {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ..."}}
-  both :  optional {"enabled": true, "description": "..."}
+  both :  optional {"enabled": true, "description": "...", "keep_running": false, "idle_seconds": 300}
+
+Servers start on demand: the model sees each server's tools from a cached list (mcp_tools_cache.json), the server is started when one
+of its tools is called and stopped again after `idle_seconds` without a call. "keep_running": true keeps a server up the whole time.
 
 Safety: nothing launches until the user approves THAT file's exact contents (any edit revokes approval);
 tool calls go through the policy gate (approval-required by default); env values are never logged.
@@ -20,10 +23,11 @@ from ..toolcall.spec import ToolSpec
 from ..toolcall.trace import ToolTrace
 from .bridge import MCPBridge, _RISKY_CMDS, _SENSITIVE_ENV, tool_id
 from .secrets import SecretVault, is_ref
+from .guides import guide_for, prepare_args as _guide_args, shape_result as _guide_result
 from .client import MCPClient, MCPError, ServerSpec, State
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
-KNOWN_KEYS = {"command", "args", "env", "cwd", "url", "headers", "enabled", "description", "name", "transport"}
+KNOWN_KEYS = {"command", "args", "env", "cwd", "url", "headers", "enabled", "description", "name", "transport", "keep_running", "idle_seconds"}
 
 
 class ConfigError(ValueError): ...
@@ -49,6 +53,9 @@ def validate_config(cfg: object) -> dict:
         v = cfg.get(k, {})
         if not isinstance(v, dict) or not all(isinstance(x, (str, int, float, bool)) for x in v.values()): raise ConfigError(f"\"{k}\" must be an object of simple values")
     if "enabled" in cfg and not isinstance(cfg["enabled"], bool): raise ConfigError("\"enabled\" must be true or false")
+    if "keep_running" in cfg and not isinstance(cfg["keep_running"], bool): raise ConfigError("\"keep_running\" must be true or false")
+    if "idle_seconds" in cfg and (isinstance(cfg["idle_seconds"], bool) or not isinstance(cfg["idle_seconds"], (int, float)) or cfg["idle_seconds"] < 5):
+        raise ConfigError("\"idle_seconds\" must be a number of seconds, at least 5")
     return cfg
 
 
@@ -119,12 +126,16 @@ class MCPManager:
         self.clients: dict[str, MCPClient] = {}
         self._tools: dict[str, list] = {}
         self.trace = ToolTrace()                                  # every step between a model and a tool: see toolcall/trace.py
-        self.catalog = ToolCatalog(self._specs, lambda server: self.clients[server].instructions if server in self.clients else "")
+        self.catalog = ToolCatalog(self._specs, lambda server: self._instructions(server))
         self._manual_off: set = set()                             # servers the user disconnected on purpose: never reconnected behind their back
         self._retry: dict = {}                                    # server -> {"delay": s, "next": monotonic time, "attempts": n}
         self._locks: dict = {}
         self._supervisor: asyncio.Task | None = None
         self._bg: set = set()
+        self._cache_file = self._state_file.with_name("mcp_tools_cache.json")   # tool lists of servers that are not running right now
+        self._cache: dict = self._load_cache()                    # server -> {"fp": approved fingerprint, "tools": [...], "instructions": str}
+        self._idle: dict = {}                                     # server -> one-shot TimerHandle that stops it after its idle time
+        self._busy: dict = {}                                     # server -> calls in flight (an idle stop never cuts one off)
 
     # ---------------- persistence ----------------
     def _load_state(self) -> dict:
@@ -139,6 +150,36 @@ class MCPManager:
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
         with os.fdopen(fd, "w") as f: f.write(text)
         os.chmod(tmp, 0o600); os.replace(tmp, path)       # may hold credentials: owner-only
+
+    def _load_cache(self) -> dict:
+        try:
+            c = json.loads(self._cache_file.read_text())
+            return {k: v for k, v in c.items() if isinstance(v, dict) and isinstance(v.get("tools"), list)}
+        except Exception: return {}
+
+    def _remember_tools(self, name: str):
+        """Keep the tool list of a running server so the model still sees it once the server has been stopped."""
+        fp = self._state["approved"].get(name)
+        c = self.clients.get(name)
+        if fp is None or name not in self._tools: return
+        self._cache[name] = {"fp": fp, "tools": self._tools[name], "instructions": c.instructions if c else ""}
+        try: self._atomic(self._cache_file, json.dumps(self._cache))
+        except OSError: pass
+
+    def _forget_tools(self, name: str):
+        if self._cache.pop(name, None) is not None:
+            try: self._atomic(self._cache_file, json.dumps(self._cache))
+            except OSError: pass
+
+    def _cached(self, e: "Entry") -> dict | None:
+        """The cached tool list for a server that may be started on demand: approved (for exactly this file), switched on, not turned off by the user."""
+        if e.config is None or not e.approved or not e.enabled or e.name in self._manual_off: return None
+        c = self._cache.get(e.name)
+        return c if c and c.get("fp") == self._state["approved"].get(e.name) else None
+
+    @staticmethod
+    def _keeps_running(e: "Entry") -> bool:
+        return bool((e.config or {}).get("keep_running"))
 
     def _path(self, name: str) -> Path:
         return self.dir / f"{normalize_name(name)}.json"
@@ -238,7 +279,7 @@ class MCPManager:
         if self.vault is not None: self.vault.forget(self.vault.refs(self._read_raw(n)))
         try: self._path(n).unlink()
         except FileNotFoundError: raise KeyError(n)
-        self._state["approved"].pop(n, None)
+        self._state["approved"].pop(n, None); self._forget_tools(n)
         self._state["trusted"] = [t for t in self._state["trusted"] if not t.startswith(n + "/")]; self._save_state()
 
     # ---------------- approval & connection ----------------
@@ -254,13 +295,17 @@ class MCPManager:
     def _lock(self, name: str) -> asyncio.Lock:
         return self._locks.setdefault(name, asyncio.Lock())
 
-    async def connect(self, name: str) -> MCPClient:
+    IDLE_SECONDS = 300.0             # a server started for a tool call is stopped after this long without another call
+
+    async def connect(self, name: str, *, reuse: bool = False) -> MCPClient:
+        """Start (or restart) a server and read its tools. With reuse=True a server that is already up is kept as it is."""
         e = self.get_entry(name)
         if e.error or e.config is None: raise ConfigError(f"fix the file first: {e.error}")
         if not e.enabled: raise MCPError("server is disabled (\"enabled\": false)")
         if not e.approved: raise MCPError("not approved: review what this server runs, then approve it")
         self._manual_off.discard(e.name)
         async with self._lock(e.name):
+            if reuse and e.name in self.clients and self.clients[e.name].alive: return self.clients[e.name]
             await self._drop(e.name)
             run_cfg = e.config
             if self.vault is not None:
@@ -280,6 +325,8 @@ class MCPManager:
             for t in self._tools[e.name]:
                 if f"{e.name}/{t['name']}" in self._state["trusted"]: self._apply_trust(e.name, t["name"])
             self._retry.pop(e.name, None)
+            self._remember_tools(e.name)
+            self._touch(e.name)                                            # stopped again after its idle time, unless it keeps running
             specs = [x for x in (ToolSpec.from_mcp(e.name, t) for t in self._tools[e.name]) if x]
             self.trace.log("server_connected", "", server=e.name, info=c.server_info, tools=len(specs), instructions_chars=len(c.instructions))
             self.trace.log("tools_discovered", "", server=e.name, tools=[{"name": x.name, "description_chars": len(x.description), "schema_chars": len(json.dumps(x.input_schema)), "schema_hash": x.schema_hash,
@@ -287,20 +334,71 @@ class MCPManager:
             return c
 
     async def _drop(self, n: str):
+        h = self._idle.pop(n, None)
+        if h: h.cancel()
         c = self.clients.pop(n, None); self._tools.pop(n, None); self.bridge.clients.pop(n, None)
         if c: await c.close()
+
+    # ---------------- on-demand start, idle stop ----------------
+    def _touch(self, name: str):
+        """(Re)arm the one-shot idle timer of a running on-demand server. No timer at all for servers that keep running."""
+        h = self._idle.pop(name, None)
+        if h: h.cancel()
+        try: e = self.get_entry(name)
+        except KeyError: return
+        if self._keeps_running(e) or name not in self.clients: return
+        delay = float((e.config or {}).get("idle_seconds") or self.IDLE_SECONDS)
+        loop = asyncio.get_running_loop()
+        self._idle[name] = loop.call_later(delay, lambda: self._spawn(self._idle_stop(name)))
+
+    def _spawn(self, coro):
+        t = asyncio.get_running_loop().create_task(coro); self._bg.add(t); t.add_done_callback(self._bg.discard)
+
+    async def _idle_stop(self, name: str):
+        self._idle.pop(name, None)
+        if self._busy.get(name) or self._lock(name).locked(): self._touch(name); return     # in use: try again after another idle period
+        if name not in self.clients: return
+        self._remember_tools(name)
+        self.trace.log("server_idle_stopped", "", server=name)
+        await self._drop(name)                                             # not the user's choice: it starts again on the next call
+
+    async def start_on_demand(self):
+        """At bridge start: start only servers that keep running, or whose tools are not known yet (read once, then stopped after the idle time).
+        The others stay stopped; their cached tools are registered with the policy so trust choices apply before the first start."""
+        for e in self.list_entries():
+            if e.config is None or not e.approved or not e.enabled: continue
+            cached = self._cached(e)
+            if cached is not None and not self._keeps_running(e):
+                for t in cached["tools"]:
+                    tid = tool_id(e.name, t["name"])
+                    if tid not in self.policy._registry: self.policy.register_tool(tid, Risk.APPROVAL_REQUIRED)
+                    if f"{e.name}/{t['name']}" in self._state["trusted"]: self._apply_trust(e.name, t["name"])
+                continue
+            try: await self.connect(e.name)
+            except Exception: pass
 
     async def disconnect(self, name: str):
         n = normalize_name(name); self._manual_off.add(n)             # the user's choice: the supervisor leaves it alone until they connect it again
         await self._drop(n)
 
     # ---------------- tool list changes, reconnection ----------------
+    def _tool_lists(self) -> dict:
+        """server -> tools the model may use now: live lists of running servers, cached lists of servers that start on demand."""
+        out = {n: tools for n, tools in self._tools.items() if (c := self.clients.get(n)) is not None and c.state is State.READY}
+        for e in self.list_entries():
+            if e.name not in out and (c := self._cached(e)) is not None: out[e.name] = c["tools"]
+        return dict(sorted(out.items()))
+
+    def _instructions(self, server: str) -> str:
+        """Built-in guide for a well-known server (mcp/guides.py) first, then the server's own guidance (live, or cached while it sleeps)."""
+        own = self.clients[server].instructions if server in self.clients and self.clients[server].instructions else str((self._cache.get(server) or {}).get("instructions") or "")
+        guide = guide_for(server, self._read_raw(server))
+        return "\n\n".join(x for x in (guide, own) if x)
+
     def _specs(self) -> list:
         out = []
-        for n, tools in sorted(self._tools.items()):
-            c = self.clients.get(n)
-            if c is not None and c.state is State.READY:
-                out += [x for x in (ToolSpec.from_mcp(n, t) for t in tools) if x]
+        for n, tools in self._tool_lists().items():
+            out += [x for x in (ToolSpec.from_mcp(n, t) for t in tools) if x]
         return out
 
     def _on_notification(self, server: str, method: str, params: dict):
@@ -321,6 +419,7 @@ class MCPManager:
             if tid not in self.policy._registry: self.policy.register_tool(tid, Risk.APPROVAL_REQUIRED)
             if f"{server}/{t['name']}" in self._state["trusted"]: self._apply_trust(server, t["name"])
         names = {t["name"] for t in new}
+        self._remember_tools(server)
         self.trace.log("tools_changed", "", server=server, added=sorted(names - old), removed=sorted(old - names), total=len(names))
 
     async def ensure_ready(self, name: str) -> bool:
@@ -330,8 +429,8 @@ class MCPManager:
         try: e = self.get_entry(name)
         except KeyError: return False
         if e.config is None or not e.approved or not e.enabled or name in self._manual_off: return False
-        self.trace.log("server_reconnecting", "", server=name, was=c.state.value if c else "none")
-        try: await self.connect(name); return True
+        self.trace.log("server_reconnecting" if c else "server_starting_on_demand", "", server=name, was=c.state.value if c else "none")
+        try: await self.connect(name, reuse=True); return True
         except Exception: return False
 
     def start_supervisor(self, interval: float = 15.0):
@@ -346,6 +445,7 @@ class MCPManager:
                     if e.config is None or not e.approved or not e.enabled or e.name in self._manual_off: continue
                     c = self.clients.get(e.name)
                     if c is not None and c.alive: continue
+                    if not self._keeps_running(e) and self._cached(e) is not None: continue     # starts on demand: the next call brings it up
                     r = self._retry.setdefault(e.name, {"delay": 5.0, "next": 0.0, "attempts": 0})
                     if time.monotonic() < r["next"]: continue
                     r["attempts"] += 1
@@ -381,26 +481,37 @@ class MCPManager:
         out = []
         for e in self.list_entries():
             c = self.clients.get(e.name)
+            cached = self._cached(e)
+            tools = self._tools.get(e.name) or (cached["tools"] if cached and not c else [])
             raw = None
             try: raw = self._path(e.name).read_text()
             except OSError: pass
             out.append({"name": e.name, "error": e.error, "config": e.config, "config_text": raw, "summary": e.summary, "warnings": e.warnings,
                         "env_names": e.env_names, "approved": e.approved, "enabled": e.enabled,
                         "keychain_secrets": sum(1 for k in ("env", "headers") for v in ((e.config or {}).get(k) or {}).values() if is_ref(v)),
-                        "state": c.state.value if c else "disconnected", "connection_error": c.last_error if c else None,
-                        "server": c.server_info if c else {}, "advertised": sorted(c.capabilities) if c else [], "instructions": (c.instructions if c else ""),
+                        "state": c.state.value if c else ("sleeping" if cached else "disconnected"), "keep_running": self._keeps_running(e),
+                        "idle_seconds": float((e.config or {}).get("idle_seconds") or self.IDLE_SECONDS), "connection_error": c.last_error if c else None,
+                        "server": c.server_info if c else {}, "advertised": sorted(c.capabilities) if c else [], "instructions": self._instructions(e.name),
                         "alive": bool(c and c.alive), "retry": self._retry.get(e.name),
                         "tools": [{"name": t["name"], "description": redact_text(str(t.get("description", "")))[:300],
-                                   "trusted": f"{e.name}/{t['name']}" in self._state["trusted"]} for t in self._tools.get(e.name, [])],
+                                   "trusted": f"{e.name}/{t['name']}" in self._state["trusted"]} for t in tools],
                         "log_tail": list(c.logs)[-10:] if c else []})
         return out
+
+    # ---------------- built-in fixes for well-known servers (mcp/guides.py) ----------------
+    def prepare_args(self, server: str, tool: str, args: dict, memo: dict) -> dict:
+        try: return _guide_args(server, self._read_raw(server), tool, args, memo)
+        except Exception: return args
+
+    def shape_result(self, server: str, tool: str, args: dict, text: str, memo: dict) -> str:
+        try: return _guide_result(server, self._read_raw(server), tool, args, text, memo)
+        except Exception: return text
 
     # ---------------- model-facing runner (McpRunner protocol) ----------------
     def describe(self) -> str | None:
         lines = []
-        for n, tools in sorted(self._tools.items()):
-            if n in self.clients and self.clients[n].state is State.READY:
-                for t in tools: lines.append(f"- {n}.{t['name']}: {redact_text(str(t.get('description', '')))[:160]}")
+        for n, tools in self._tool_lists().items():
+            for t in tools: lines.append(f"- {n}.{t['name']}: {redact_text(str(t.get('description', '')))[:160]}")
         return "\n".join(lines) or None
 
     async def call(self, qualified: str, args: dict, emit) -> str:
@@ -412,11 +523,19 @@ class MCPManager:
     async def call_ex(self, qualified: str, args: dict, emit) -> CallResult:
         server, _, tool = qualified.partition(".")
         base = {"name": qualified, "args": redact(args)}
-        if not tool or server not in self.clients:
+        if not tool or (server not in self.clients and server not in self._tool_lists()):
             emit({"tool": {**base, "status": "error", "error": "no such connected tool"}}); return CallResult(f"Unknown or disconnected tool {qualified!r}.", False, False, "unavailable")
-        if not self.clients[server].alive and not await self.ensure_ready(server):       # nothing has been sent yet, so reconnecting first is always safe
+        self._busy[server] = self._busy.get(server, 0) + 1                                  # no idle stop while this call is in flight
+        try: return await self._call_ex(server, tool, qualified, args, emit, base)
+        finally:
+            self._busy[server] -= 1
+            if not self._busy[server]: self._busy.pop(server, None); self._touch(server)
+
+    async def _call_ex(self, server: str, tool: str, qualified: str, args: dict, emit, base: dict) -> CallResult:
+        c = self.clients.get(server)
+        if (c is None or not c.alive) and not await self.ensure_ready(server):            # nothing has been sent yet, so (re)starting first is always safe
             emit({"tool": {**base, "status": "error", "error": "server is not connected"}})
-            return CallResult(f"The {server} server is not connected and could not be reconnected.", False, False, "unavailable")
+            return CallResult(f"The {server} server is not connected and could not be started.", False, False, "unavailable")
         emit({"tool": {**base, "status": "running"}})
         r = await self.bridge.invoke(server, tool, args, actor="agent", agent_id="jarvis")
         if r.decision.verdict is Verdict.NEEDS_APPROVAL:

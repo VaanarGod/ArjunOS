@@ -86,6 +86,6 @@ extension CompanionClient {
     /// The Mac's Piper voice reading `text` aloud, as WAV. Throws `.server` when the Mac has no Piper voice.
     public func speak(_ text: String) async throws -> Data {
         struct B: Encodable { var text: String }
-        return try await fetch(try request("/api/companion/voice/speak", method: "POST", body: try JSONEncoder().encode(B(text: String(text.prefix(8000)))), timeout: 60))
+        return try await fetch(try request("/api/companion/voice/speak", method: "POST", body: try JSONEncoder().encode(B(text: String(text.prefix(8000)))), timeout: 120))
     }
 }

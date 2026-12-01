@@ -76,6 +76,13 @@ VOICE = [
          sha256="72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653", dest="tts/kokoro-multi-lang-v1_0",
          homepage="https://huggingface.co/hexgrad/Kokoro-82M",
          note="Kokoro, a small and very natural voice model, run by sherpa-onnx on this Mac (8-bit). All 54 voices come in this one package; pick the ones you want in Settings → Voice."),
+    # The same voices at full precision: larger, but about 1.6x faster on Apple Silicon (8-bit maths is slow on ARM CPUs). Measured on an M1:
+    # a 4.8 s sentence took 2.8 s instead of 4.4 s. Used instead of the 8-bit package once installed.
+    Item("tts.kokoro-multi-lang-v1_0-full", "archive", "Kokoro voices, full model (faster)", "speech_output", "Apache-2.0 (hexgrad Kokoro-82M)", 349_886_476,
+         url=GH_SHERPA + "tts-models/kokoro-multi-lang-v1_0.tar.bz2",
+         sha256="60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4", dest="tts/kokoro-multi-lang-v1_0-full",
+         homepage="https://huggingface.co/hexgrad/Kokoro-82M",
+         note="The same Kokoro voices (Jarvis included) at full precision: a bigger download that speaks about 1.6 times faster on Apple Silicon, so replies start sooner."),
 ]
 
 CATALOG = [*EMBEDDINGS, *VISION, *VOICE]

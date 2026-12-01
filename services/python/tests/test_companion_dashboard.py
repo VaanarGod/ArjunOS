@@ -44,7 +44,8 @@ def test_status_and_voice(tmp_path):
     assert c.post("/api/companion/voice/transcribe", headers=H, content=wav).json()["text"] == "hello mac"
     assert c.post("/api/companion/voice/transcribe", headers=H, content=b"nope").status_code == 415
     assert c.post("/api/companion/voice/speak", headers=H, json={"text": "hi"}).status_code == 409
-    assert c.post("/api/companion/chat", headers=H, content=b"x" * 600_000).status_code == 413        # only audio may be large
+    assert c.post("/api/companion/models", headers=H, content=b"x" * 600_000).status_code == 413      # only audio and chat (photos) may be large
+    assert c.post("/api/companion/chat", headers=H, content=b"x" * 13_000_000).status_code == 413
 
 
 def test_agents_and_activity_need_the_share_toggle(tmp_path):

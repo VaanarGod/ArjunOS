@@ -8,18 +8,38 @@ struct KokoroVoicePicker: View {
     let chosen: String
     let voices: [KokoroVoiceInfo]
     @State private var showAll = false
+    @State private var speed: Double?                                       // while the slider is being dragged
 
     var body: some View {
         let v = model.voice
         let picked = voices.filter(\.picked)
-        let menu = picked.contains { $0.id == chosen } ? picked : (voices.filter { $0.id == chosen } + picked)
-        SettingsGroup("Kokoro voices", footer: "Tick the voices you want in your list; untick the ones you don't. All 54 voices came with the Kokoro download, so nothing more is downloaded. Voices speak best in their own language.") {
+        let listed = picked.contains { $0.id == chosen } ? picked : (voices.filter { $0.id == chosen } + picked)
+        let menu = voices.filter { $0.blend != nil && !listed.contains($0) } + listed        // mixed voices (Jarvis) are always offered
+        SettingsGroup("Kokoro voices", footer: "Tick the voices you want in your list; untick the ones you don't. All of these came with the Kokoro download, so nothing more is downloaded. Voices speak best in their own language.") {
             SettingRow("Voice for replies") {
-                DropdownPicker(options: menu.map { SettingOption(value: $0.id, title: $0.name, subtitle: "\($0.language) · \($0.gender)") },
+                DropdownPicker(options: menu.map { SettingOption(value: $0.id, title: $0.name, subtitle: $0.blend.map { "Mixed: \($0)" } ?? "\($0.language) · \($0.gender)") },
                                selection: Binding(get: { chosen }, set: { x in Task { await v.setEngines(tts: switchEngine, kokoroVoice: x) } }),
                                minWidth: 200)
             }
-            SettingToggleRow(title: "Show all 54 voices", subtitle: "\(picked.count) in your list", isOn: $showAll)
+            if let up = v.status?.tts.engine("kokoro")?.faster, let id = up.first, let it = model.downloads.item(id) {
+                SettingRow("Faster voice model", subtitle: "\(ByteText.of(it.size)). \(it.note)") {
+                    Button("Download…") { v.offerDownloads(up) }
+                        .buttonStyle(GlassButtonStyle()).disabled(it.job != nil || model.downloads.overview?.offline == true)
+                }
+                if it.job != nil && !it.installed { SettingBlock { DownloadProgressRow(item: it) } }
+            } else if v.status?.tts.engine("kokoro")?.fullModel == true {
+                SettingStatus(text: "Using the full Kokoro model (faster).", kind: .good)
+            }
+            SettingRow("Speed", subtitle: String(format: "%.2f×", speed ?? v.status?.tts.speed ?? 1) + ((speed ?? v.status?.tts.speed ?? 1) == 1 ? " (normal)" : "")) {
+                HStack(spacing: 8) {
+                    Image(systemName: "tortoise").foregroundStyle(.secondary)
+                    Slider(value: Binding(get: { speed ?? v.status?.tts.speed ?? 1 }, set: { speed = ($0 * 20).rounded() / 20 }), in: 0.7...1.4,
+                           onEditingChanged: { editing in if !editing, let x = speed { Task { await v.setEngines(speed: x); speed = nil } } })
+                        .frame(width: 160)
+                    Image(systemName: "hare").foregroundStyle(.secondary)
+                }
+            }
+            SettingToggleRow(title: "Show all \(voices.count) voices", subtitle: "\(picked.count) in your list", isOn: $showAll)
             SettingBlock {
                 LazyVStack(alignment: .leading, spacing: 6) {
                     ForEach(languages(showAll ? voices : picked), id: \.self) { lang in
@@ -47,7 +67,7 @@ struct KokoroVoicePicker: View {
                     if voice.id == chosen { Text("In use").font(.caption2.weight(.semibold)).padding(.horizontal, 5).padding(.vertical, 1)
                         .background(Theme.accent.opacity(0.18), in: Capsule()).foregroundStyle(Theme.accent) }
                 }
-                Text(voice.gender.capitalized).font(.caption).foregroundStyle(.secondary)
+                Text(voice.blend.map { "Mixed voice: \($0)" } ?? voice.gender.capitalized).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             Button { Task { await v.preview(voice.id, text: Self.sample(voice.language, name: model.assistantName)) } } label: {

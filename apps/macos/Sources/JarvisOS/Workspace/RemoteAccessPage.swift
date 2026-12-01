@@ -101,6 +101,7 @@ struct RemoteAccessSettingsPage: View {
                     }
                 }
             }
+            IPhoneRedeployGroup()
         }
         .task { await ra.refresh(model) }
     }

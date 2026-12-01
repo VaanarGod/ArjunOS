@@ -12,7 +12,7 @@ Shape rules ported from Sentient OS `Vault/VaultGenerator.swift` (`vaultPromptCo
   * never mutate the live folder mid-run; never clobber what the user edited (Sentient: stage + atomic swap + a freshness check on the vault fingerprint)
   * the corpus is fed to the model in byte-budgeted slices, deterministically (`slice_notes`)
 Changed for ArjunOS: Sentient has a frontier model write the files with file tools. A small local model cannot be trusted to do that, so the Python backend assembles the notes
-DETERMINISTICALLY from the stored summaries (People, Groups, Documents, Notes, Timeline) and the model only writes the short README portrait, which has a deterministic fallback.
+DETERMINISTICALLY from the stored summaries (Topics, People, Groups, Documents, Notes; ArjunOS: topics instead of month hubs, one note per document) and the model only writes the short README portrait, which has a deterministic fallback.
 Instead of a staging directory swap, each file is written atomically (temp file + rename) after re-checking, right before the rename, that the user did not edit it meanwhile;
 a manifest of content hashes tells ArjunOS's files from the user's, and a note the user changed is never overwritten.
 """
@@ -25,6 +25,7 @@ from .cyclestore import NoteDraft
 
 MANIFEST = ".arjunos-knowledge.json"
 MAX_BULLETS = 40                      # newest items kept per note; older ones are counted, not listed
+TOPIC_BULLETS = 120                   # newest items listed in one topic note
 _BAD = re.compile(r'[\\/:*?"<>|#^\[\]\x00-\x1f]')
 
 
@@ -56,9 +57,18 @@ def source_tag(n: NoteDraft) -> str:
     if n.kind in CHAT_KINDS and n.is_group: return f"{chat_label(n.kind)} group · {n.folder} · often about other people"
     if n.kind in CHAT_KINDS: return f"{chat_label(n.kind)} · {n.folder}"
     if n.kind == "note": return f"Apple Notes · {n.folder or 'Notes'} · user-authored note"
+    if n.kind == "photo": return "Photos · a day of the user's own photos, described by software"
     low = n.source_id.lower()
     if low.endswith((".md", ".txt")): return f"{n.folder or 'file'} · user-authored note"
     return f"{n.folder or 'file'} · saved file, often about other people or topics"
+
+
+def topic_fallback(n: NoteDraft) -> str:
+    """A topic when the model gave none: the file's folder, the Apple Notes folder, or Conversations for chats."""
+    if n.kind in CHAT_KINDS: return "Conversations"
+    if n.kind == "note": return safe_name(n.folder or "Notes", 40)
+    if n.kind == "photo": return "Photos"
+    return safe_name(os.path.basename(os.path.dirname(n.source_id)) or n.folder or "Files", 40)
 
 
 # ---------------------------------------------------------------- corpus slicing (port of CorpusSlicer)
@@ -119,15 +129,17 @@ def _bullets(items: list, fmt) -> str:
     return "\n".join(lines)
 
 
-def plan(notes: list, *, portrait: str | None = None, now: float | None = None) -> dict:
-    """The whole knowledge base as {relative path: text}. Roots: People, Groups, Documents, Notes, Timeline (plus README.md)."""
+def plan(notes: list, *, portrait: str | None = None, now: float | None = None, topics: dict | None = None) -> dict:
+    """The whole knowledge base as {relative path: text}. Roots: Topics, People, Groups, Documents (one note per file), Notes (plus README.md).
+    `topics` maps item_id -> topic (see topics.py); items without one use `topic_fallback`."""
     now = now or datetime.now().timestamp()
     names, out, link_of = _Names(), {}, {}
     names.used.add("readme")
-    people: dict = {}; groups: dict = {}; docs: dict = {}; apple_notes: dict = {}
+    people: dict = {}; groups: dict = {}; docs: dict = {}; apple_notes: dict = {}; photos: dict = {}
     for n in notes:
         if n.kind in CHAT_KINDS: (groups if n.is_group else people).setdefault(n.bucket, []).append(n)
         elif n.kind == "note": apple_notes.setdefault(f"notes:{n.folder or 'Notes'}", []).append(n)
+        elif n.kind == "photo": photos.setdefault(datetime.fromtimestamp(n.item_date).strftime("%Y-%m"), []).append(n)
         else: docs.setdefault(os.path.dirname(n.source_id) or n.folder, []).append(n)
 
     for bucket, items in sorted(people.items(), key=lambda kv: -max(n.item_date for n in kv[1])):
@@ -141,11 +153,11 @@ def plan(notes: list, *, portrait: str | None = None, now: float | None = None) 
         out[f"Groups/{name}.md"] = (f"# {name}\n\nGroup chat on {chat_label(items[0].kind)}. {len(items)} kept conversation slices. Most of what is said in a group is about other people, "
                                     f"so only things stated about the user are kept, and each note says whose fact it is.\n\n## Notes, newest first\n"
                                     + _bullets(items, lambda n: f"- {_day(n.item_date)}, **{clean_text(n.title)}**: {clean_text(n.summary)}") + "\n")
-    for d, items in sorted(docs.items(), key=lambda kv: -max(n.item_date for n in kv[1])):
-        base = safe_name(os.path.basename(d) or items[0].folder)
-        name = names.take(base, safe_name(items[0].folder)); link_of[d] = name
-        out[f"Documents/{name}.md"] = (f"# {name}\n\nDocuments from `{d}`. {len(items)} kept.\n\n## Notes, newest first\n"
-                                       + _bullets(items, lambda n: f"- **{clean_text(n.title)}** ({safe_name(os.path.basename(n.source_id))}, {_day(n.item_date)}): {clean_text(n.summary)}") + "\n")
+    for n in sorted((x for items in docs.values() for x in items), key=lambda x: -x.item_date):
+        file = os.path.basename(n.source_id)
+        name = names.take(safe_name(n.title or file), safe_name(os.path.splitext(file)[0])); link_of[n.item_id] = name
+        out[f"Documents/{name}.md"] = (f"# {name}\n\n{clean_text(n.summary)}\n\n- File: `{n.source_id}`\n- Added: {_day(n.item_date)}\n"
+                                       f"- Topic: [[{{topic:{n.item_id}}}]]\n")
 
     for key, items in sorted(apple_notes.items(), key=lambda kv: -max(n.item_date for n in kv[1])):
         name = names.take(safe_name(items[0].folder or "Notes"), "Apple Notes"); link_of[key] = name
@@ -153,28 +165,70 @@ def plan(notes: list, *, portrait: str | None = None, now: float | None = None) 
                                    f"These are the user's own writing.\n\n## Notes, newest first\n"
                                    + _bullets(items, lambda n: f"- {_day(n.item_date)}, **{clean_text(n.title)}**: {clean_text(n.summary)}") + "\n")
 
+    for month, items in sorted(photos.items(), reverse=True):                  # one note per month of photos, a line per day
+        label = datetime.strptime(month, "%Y-%m").strftime("%B %Y")
+        name = names.take(f"Photos {label}"); link_of[f"photos:{month}"] = name
+        out[f"Photos/{name}.md"] = (f"# {name}\n\nDays from the user's photo library in {label}, described on this Mac. {len(items)} kept.\n\n## Notes, newest first\n"
+                                    + _bullets(items, lambda n: f"- {_day(n.item_date)}, **{clean_text(n.title)}**: {clean_text(n.summary)}") + "\n")
+
     def target(n: NoteDraft) -> str:
         if n.kind in CHAT_KINDS: return link_of.get(n.bucket, "")
         if n.kind == "note": return link_of.get(f"notes:{n.folder or 'Notes'}", "")
-        return link_of.get(os.path.dirname(n.source_id) or n.folder, "")
-    months: dict = {}
-    for n in notes: months.setdefault(datetime.fromtimestamp(n.item_date).strftime("%Y-%m"), []).append(n)
-    for m, items in sorted(months.items(), reverse=True):
-        name = names.take(m)
-        lines = [f"- {datetime.fromtimestamp(n.item_date).strftime('%b %d')}: [[{target(n)}]]: **{clean_text(n.title)}**: {clean_text(n.summary)}" for n in sorted(items, key=lambda x: x.item_date, reverse=True)]
-        out[f"Timeline/{name}.md"] = f"# {name}\n\nEverything kept from {name}, newest first.\n\n" + "\n".join(lines) + "\n"
-        link_of[f"month:{m}"] = name
+        if n.kind == "photo": return link_of.get(f"photos:{datetime.fromtimestamp(n.item_date).strftime('%Y-%m')}", "")
+        return link_of.get(n.item_id, "")
+    # Topics replace the old month hubs: one note per subject, dates only order the entries inside it.
+    topics = topics or {}
+    by_topic: dict = {}
+    for n in notes: by_topic.setdefault(topics.get(n.item_id) or topic_fallback(n), []).append(n)
+    topic_name: dict = {}
+    for t, items in sorted(by_topic.items(), key=lambda kv: (-len(kv[1]), kv[0].lower())):
+        topic_name[t] = names.take(safe_name(t, 60), "topic")
+    for t, items in by_topic.items():
+        name = topic_name[t]; items = sorted(items, key=lambda x: x.item_date, reverse=True)
+        kinds = {"documents": sum(1 for n in items if n.kind not in CHAT_KINDS and n.kind not in ("note", "photo")), "days of photos": sum(1 for n in items if n.kind == "photo"),
+                 "conversation slices": sum(1 for n in items if n.kind in CHAT_KINDS), "Apple Notes": sum(1 for n in items if n.kind == "note")}
+        what = ", ".join(f"{c} {k}" for k, c in kinds.items() if c)
+        line = lambda n, fmt: f"- {datetime.fromtimestamp(n.item_date).strftime(fmt)}: [[{target(n)}]]: **{clean_text(n.title)}**: {clean_text(n.summary)}"
+        months = sorted({datetime.fromtimestamp(n.item_date).strftime("%Y-%m") for n in items}, reverse=True)
+        shown = items[:TOPIC_BULLETS]
+        if len(shown) > 6 and len(months) > 1:                                  # long topics: grouped by month, newest first
+            body, cur = [], None
+            for n in shown:
+                m = datetime.fromtimestamp(n.item_date).strftime("%B %Y")
+                if m != cur: body.append(f"\n## {m}"); cur = m
+                body.append(line(n, "%b %d"))
+            text = "\n".join(body).lstrip("\n")
+        else:
+            text = "## Newest first\n" + "\n".join(line(n, "%b %d, %Y") for n in shown)
+        more = f"\n- {len(items) - len(shown)} older items are not listed here." if len(items) > len(shown) else ""
+        out[f"Topics/{name}.md"] = f"# {name}\n\nEverything kept about {clean_text(t)}: {what}.\n\n" + text + more + "\n"
+    # every note says which topics it belongs to
+    def topics_of(ns: list) -> str:
+        seen = []
+        for n in sorted(ns, key=lambda x: -x.item_date):
+            tn = topic_name[topics.get(n.item_id) or topic_fallback(n)]
+            if tn not in seen: seen.append(tn)
+        return ", ".join(f"[[{x}]]" for x in seen)
+    for n in notes:
+        if n.kind not in CHAT_KINDS and n.kind not in ("note", "photo"):
+            rel = f"Documents/{link_of[n.item_id]}.md"
+            out[rel] = out[rel].replace(f"{{topic:{n.item_id}}}", topic_name[topics.get(n.item_id) or topic_fallback(n)])
+    for bucket, items in list(people.items()) + list(groups.items()) + list(apple_notes.items()) + [(f"photos:{m}", v) for m, v in photos.items()]:
+        folder = "People" if bucket in people else "Groups" if bucket in groups else "Photos" if bucket.startswith("photos:") else "Notes"
+        rel = f"{folder}/{link_of[bucket]}.md"
+        head, sep, rest = out[rel].partition("\n\n## Notes, newest first")
+        out[rel] = head + f"\n\nTopics: {topics_of(items)}" + sep + rest
 
     def links(folder: str, rels: list, limit: int = 25) -> str:
         ns = [Path(r).stem for r in rels]
         shown = ", ".join(f"[[{x}]]" for x in ns[:limit])
         return f"- {folder}: {shown}" + (f", and {len(ns) - limit} more in {folder}/" if len(ns) > limit else "")
     mp = []
-    for folder in ("People", "Groups", "Documents", "Notes", "Timeline"):
+    for folder in ("Topics", "People", "Groups", "Documents", "Notes", "Photos"):
         rels = [r for r in out if r.startswith(folder + "/")]
         if rels: mp.append(links(folder, rels))
     k = {"imessage": sum(1 for n in notes if n.kind == "imessage"), "file": sum(1 for n in notes if n.kind == "file")}
-    extra = "".join(f", {label} {c}" for label, c in (("WhatsApp", sum(1 for n in notes if n.kind == "whatsapp")), ("Apple Notes", sum(1 for n in notes if n.kind == "note"))) if c)
+    extra = "".join(f", {label} {c}" for label, c in (("WhatsApp", sum(1 for n in notes if n.kind == "whatsapp")), ("Apple Notes", sum(1 for n in notes if n.kind == "note")), ("photo days", sum(1 for n in notes if n.kind == "photo"))) if c)
     out["README.md"] = ("# Knowledge base\n\n" + clean_text(portrait or fallback_portrait(notes)) + "\n\n## Map\n" + ("\n".join(mp) if mp else "Nothing has been kept yet.") +
                         f"\n\n## About this folder\nBuilt by ArjunOS on {_day(now)} from {len(notes)} kept items (iMessage {k['imessage']}, files {k['file']}{extra}). "
                         "These notes are written by software from short summaries made on this Mac by a local model, so they can be wrong or out of date. "

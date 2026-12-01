@@ -306,7 +306,7 @@ async def test_both_sources_flow_into_the_knowledge_base(world):
     maya = (world.kb / "People" / "Maya Patel.md").read_text(); assert "(WhatsApp)" in maya and "iMessage" not in maya and "Me:" not in maya
     home = (world.kb / "Notes" / "Home.md").read_text(); assert "Lease checklist" in home and "Garden" not in home and "user's own writing" in home
     readme = (world.kb / "README.md").read_text(); assert "WhatsApp 1" in readme and "Apple Notes 1" in readme and "- Notes:" in readme
-    timeline = "".join(p.read_text() for p in (world.kb / "Timeline").glob("*.md")); assert "[[Notes]]" not in timeline and "[[Home]]" in timeline and "[[Maya Patel]]" in timeline
+    timeline = "".join(p.read_text() for p in (world.kb / "Topics").glob("*.md")); assert "[[Notes]]" not in timeline and "[[Home]]" in timeline and "[[Maya Patel]]" in timeline
     assert any("File path: Apple Notes" in c for c in world.gen.calls)         # a note is judged by the document prompt
     for secret in ("BROADCAST", "STATUS SECRET", "TOP SECRET", "COMMUNITY HOME", "ANNOUNCEMENT"): assert not any(secret in c for c in world.gen.calls)
     assert world.svc.status()["selected"] == {"imessage_chats": 0, "folders": [], "whatsapp_chats": 2, "notes": True}

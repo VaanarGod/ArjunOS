@@ -45,7 +45,7 @@ final class VoiceController: NSObject {
 
     override init() {
         stt = STT(rawValue: UserDefaults.standard.string(forKey: "voice.stt") ?? "") ?? .phone
-        tts = TTS(rawValue: UserDefaults.standard.string(forKey: "voice.tts") ?? "") ?? .phone
+        tts = TTS(rawValue: UserDefaults.standard.string(forKey: "voice.tts") ?? "") ?? .mac           // the Mac's voice (Jarvis); the iPhone's when the Mac can't
         voiceID = UserDefaults.standard.string(forKey: "voice.id")
         rate = UserDefaults.standard.object(forKey: "voice.rate") as? Double ?? Double(AVSpeechUtteranceDefaultSpeechRate)
         continuous = UserDefaults.standard.bool(forKey: "voice.continuous")
@@ -171,33 +171,61 @@ final class VoiceController: NSObject {
         }
         lastHeard = t
         withAnimation(PhoneTheme.spring) { phase = .thinking }
-        model.send(t)
+        resetSpeech()
+        model.send(t, voice: true)
         if !model.streaming { phase = .idle }                       // send refused (no model, not paired): error is on the model
+    }
+
+    /// The reply so far, while it streams: finished sentences are spoken straight away.
+    func replyGrew(_ text: String) {
+        guard phase == .thinking || phase == .speaking, tts != .off, !replyDone else { return }
+        queue(from: text, final: false)
     }
 
     /// The model finished a reply.
     func replied(_ text: String) {
-        guard phase == .thinking else { return }
-        speak(text)
+        guard phase == .thinking || phase == .speaking else { return }
+        guard tts != .off else { afterSpeaking(); return }
+        queue(from: text, final: true)
     }
 
     // MARK: speaking
+    // A reply is spoken piece by piece: while one piece plays, the next one is being made on the Mac.
+    private var pieces: [String] = []
+    private var queuedUpTo = 0                       // characters of the reply already queued
+    private var replyDone = false
+    private var pumpTask: Task<Void, Never>?
+    private var pieceDone: CheckedContinuation<Void, Never>?
+    private var macFailed = false                    // the Mac's voice failed during this reply: the rest is spoken here
+
+    /// Speaks a whole text (for example a saved answer).
     func speak(_ text: String) {
-        let plain = Self.plain(text)
-        guard tts != .off, !plain.isEmpty else { afterSpeaking(); return }
-        interruptSpeech()
-        withAnimation(PhoneTheme.spring) { phase = .speaking }
-        startSpeakTicker()
-        if tts == .mac, model?.voiceStatus?.tts.macReady == true, let c = model?.client {
-            Task {
-                do {
-                    let wav = try await c.speak(plain)
-                    guard phase == .speaking else { return }
-                    try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
-                    let p = try AVAudioPlayer(data: wav); p.delegate = self; p.isMeteringEnabled = true; player = p; p.play()
-                } catch { notice = "The Mac's voice isn't available, so this iPhone is speaking."; speakOnPhone(plain) }
-            }
-        } else { speakOnPhone(plain) }
+        guard tts != .off, !Self.plain(text).isEmpty else { afterSpeaking(); return }
+        interruptSpeech(); resetSpeech()
+        queue(from: text, final: true)
+    }
+
+    private func resetSpeech() { pieces = []; queuedUpTo = 0; replyDone = false; macFailed = false }
+
+    private func queue(from text: String, final: Bool) {
+        while let next = VoicePlan.readyPiece(text, from: queuedUpTo, final: final) {
+            queuedUpTo = next.end
+            let plain = Self.plain(next.text)
+            if !plain.isEmpty { pieces.append(plain) }
+            if final { break }
+        }
+        if final { replyDone = true }
+        if !pieces.isEmpty || replyDone { pump() }
+    }
+
+    private var pumpGeneration = 0
+    private func pump() {
+        guard pumpTask == nil else { return }
+        pumpGeneration += 1; let gen = pumpGeneration
+        pumpTask = Task { [weak self] in
+            await self?.runPump()
+            if self?.pumpGeneration == gen { self?.pumpTask = nil }          // a newer reply may have started meanwhile
+        }
     }
 
     private func speakOnPhone(_ text: String) {
@@ -207,6 +235,38 @@ final class VoiceController: NSObject {
         u.rate = Float(rate)
         u.voice = voiceID.flatMap { AVSpeechSynthesisVoice(identifier: $0) } ?? AVSpeechSynthesisVoice(language: Locale.current.identifier)
         synth.speak(u)
+    }
+
+    private func runPump() async {
+        var ahead: (String, Task<Data, Error>)?
+        while !Task.isCancelled {
+            guard !pieces.isEmpty else {
+                if replyDone { if phase == .speaking || phase == .thinking { afterSpeaking() }; return }
+                try? await Task.sleep(for: .milliseconds(80)); continue          // more of the reply is still arriving
+            }
+            let piece = pieces.removeFirst()
+            if phase != .speaking { withAnimation(PhoneTheme.spring) { phase = .speaking }; startSpeakTicker() }
+            let mac = tts == .mac && !macFailed && model?.voiceStatus?.tts.macReady == true && model?.client != nil
+            if mac, let c = model?.client {
+                let job = ahead?.0 == piece ? ahead!.1 : Task { try await c.speak(piece) }
+                ahead = nil
+                do {
+                    let wav = try await job.value
+                    if Task.isCancelled { return }
+                    if let nextPiece = pieces.first { ahead = (nextPiece, Task { try await c.speak(nextPiece) }) }
+                    try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
+                    let p = try AVAudioPlayer(data: wav); p.delegate = self; p.isMeteringEnabled = true
+                    await withCheckedContinuation { k in pieceDone = k; player = p; p.play() }
+                    player = nil
+                    continue
+                } catch {
+                    if Task.isCancelled { return }
+                    macFailed = true; ahead?.1.cancel(); ahead = nil
+                    notice = "The Mac's voice isn't available, so this iPhone is speaking."
+                }
+            }
+            await withCheckedContinuation { k in pieceDone = k; speakOnPhone(piece) }
+        }
     }
 
     private func startSpeakTicker() {
@@ -222,8 +282,10 @@ final class VoiceController: NSObject {
     }
 
     private func interruptSpeech() {
+        pumpTask?.cancel(); pumpTask = nil; pieces = []; replyDone = true
         if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
         player?.stop(); player = nil
+        if let k = pieceDone { pieceDone = nil; k.resume() }
         speakTicker?.cancel(); speakTicker = nil
     }
 
@@ -270,9 +332,9 @@ final class VoiceController: NSObject {
 
 extension VoiceController: AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        Task { @MainActor in if self.phase == .speaking && !self.synth.isSpeaking { self.afterSpeaking() } }
+        Task { @MainActor in if let k = self.pieceDone, !self.synth.isSpeaking { self.pieceDone = nil; k.resume() } }
     }
     nonisolated func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully: Bool) {
-        Task { @MainActor in if self.phase == .speaking { self.player = nil; self.afterSpeaking() } }
+        Task { @MainActor in if let k = self.pieceDone { self.pieceDone = nil; k.resume() } }
     }
 }

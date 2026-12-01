@@ -11,10 +11,10 @@ from jarvis_bridge.security.policy import PolicyEngine
 SERVER = str(Path(__file__).parent / "fake_mcp_resilient.py")
 
 
-async def make(tmp_path, *flags, trust=("echo", "read_flaky", "write_flaky", "grow", "die", "count", "extra"), connect=True):
+async def make(tmp_path, *flags, trust=("echo", "read_flaky", "write_flaky", "grow", "die", "count", "extra"), connect=True, **extra):
     m = MCPManager(tmp_path / "mcp", PolicyEngine(AuditLog()), state_file=tmp_path / "state.json")
     m.APPROVAL_WAIT = 3.0
-    await m.save("res", {"command": sys.executable, "args": [SERVER, *flags], "env": {"FAKE_STATE": str(tmp_path / "fake_state.json")}})
+    await m.save("res", {"command": sys.executable, "args": [SERVER, *flags], "env": {"FAKE_STATE": str(tmp_path / "fake_state.json")}, **extra})
     m.approve("res")
     if connect:
         await m.connect("res")
@@ -74,7 +74,7 @@ async def test_a_tool_that_always_kills_the_server_is_tried_once_and_reported(tm
     finally: await m.close()
 
 async def test_the_supervisor_brings_back_a_crashed_server_by_itself(tmp_path):
-    m = await make(tmp_path)
+    m = await make(tmp_path, keep_running=True)                                     # only servers that keep running; the others start on the next call
     try:
         m.start_supervisor(interval=0.05)
         kill(m); assert await dead(m)
@@ -121,7 +121,7 @@ async def test_a_tool_list_change_announced_by_the_server_is_picked_up_without_r
 
 async def test_a_failed_start_says_what_the_server_itself_reported(tmp_path):
     m = await make(tmp_path, "--stderr-hang", connect=False)
-    m.INIT_TIMEOUT_STDIO = 1.0
+    m.INIT_TIMEOUT_STDIO = 5.0                                     # 1 s was too short when the machine is busy: Python had not even printed the error yet
     try:
         with pytest.raises(MCPTimeout) as ei: await m.connect("res")
         assert "SELF_SIGNED_CERT_IN_CHAIN" in str(ei.value) and "The server said" in str(ei.value)
@@ -135,5 +135,6 @@ async def test_two_servers_work_side_by_side_and_one_failing_does_not_affect_the
         assert {s.server for s in m.catalog.specs()} == {"res", "other"}
         m.clients["res"]._t.proc.kill(); assert await dead(m)
         m.trust_tool("other", "echo"); assert (await m.call_ex("other.echo", {"text": "still here"}, ev)).text == "still here"
-        assert {s.server for s in m.catalog.specs()} == {"other"}                                   # the dead one is not offered to a model until it is back
+        assert {s.server for s in m.catalog.specs()} == {"res", "other"}                            # the dead one is still offered from its cached tools ...
+        assert (await m.call_ex("res.echo", {"text": "up again"}, ev)).text == "up again" and launches(tmp_path) == 2     # ... and started again by the call
     finally: await m.close()

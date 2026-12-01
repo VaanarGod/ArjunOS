@@ -35,6 +35,10 @@ Any model can use any configured MCP server through one architecture. Nothing in
 
 **Protocol choice** (`mcp_tool_mode`): `auto` uses native function calling only when the engine says the model supports it (Ollama `/api/show`), otherwise the text protocol; `native` / `text` force one. An engine that rejects `tools` is switched to text for that model.
 
+**On demand (2026-11-30):** servers start on their first tool call and stop after `idle_seconds` (default 300) without one; status shows "sleeping". Tool lists are cached in `<state>/mcp_tools_cache.json` so models still see the tools. Add `"keep_running": true` to a server's JSON to keep it always on.
+
+**Built-in guides (`mcp/guides.py`):** for the Open-Meteo server ArjunOS adds instructions (geocode, then forecast, never web search), fills in the coordinates from this reply's geocoding when a small model leaves them out, asks for current and 3-day fields in the local time zone, and turns the forecast into plain dated lines. No separate weather service.
+
 **Small models:** `mcp_tool_budget_chars` (default 3600) limits tool descriptions per turn. Real example: the Open-Meteo server publishes 17 tools and ~103,000 characters of schema; a model is shown about 3,000 characters.
 
 **Connections:** servers auto-connect at start; a supervisor reconnects crashed or never-started servers with growing pauses (5 s to 5 min); a dead server is reconnected before a call is sent; a call cut off mid-flight is repeated only for tools that declare `readOnlyHint`; `tools/list_changed` refreshes the list; a server you disconnected yourself stays disconnected. A failed start now reports what the server printed. Servers started with `npx`/`uvx` get 60 s to initialize (first download). The bridge does not pass your environment to servers: behind a proxy or TLS-inspecting network, add that variable (for example `HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`, `NPM_CONFIG_USERCONFIG`) to the server's own `env`.

@@ -210,7 +210,7 @@ def test_plan_follows_the_shape_rules():
     assert "README.md" in files and files["README.md"].startswith("# Knowledge base\n\nThe user is moving in June.")
     others = [r for r in files if r != "README.md"]
     assert all(len(Path(r).parts) == 2 for r in others)                                              # every content note at depth 2; only the README is at the root
-    assert {Path(r).parts[0] for r in others} <= {"People", "Groups", "Documents", "Timeline"} and len({Path(r).parts[0] for r in others}) <= 10
+    assert {Path(r).parts[0] for r in others} <= {"People", "Groups", "Documents", "Topics"} and len({Path(r).parts[0] for r in others}) <= 10
     assert all(t.startswith("# ") and not t.startswith("---") for t in files.values())               # no frontmatter
     stems = [Path(r).stem for r in files]; assert len({s.lower() for s in stems}) == len(stems)     # unique names: wikilinks resolve by name
     assert "Sam" in stems and "Sam (group)" in stems                                                  # a DM and a group with the same name do not collide
@@ -219,8 +219,13 @@ def test_plan_follows_the_shape_rules():
         for link in re.findall(r"\[\[([^\]]+)\]\]", text): assert link in allowed, f"dangling link {link} in {rel}"      # wikilinks only to notes that exist
         assert "—" not in text                                                                       # no em dashes
     assert "Dana plans to visit, maybe in [June]." in files["People/Dana Reyes.md"]                  # model text cannot create links
-    tax = files["Documents/Taxes.md"]; assert "Title 5" in tax and "Title 6" in tax and "Title 7" not in tax and "Documents/Journal.md" in files
-    assert all(m.startswith("Timeline/2026-") for m in files if m.startswith("Timeline/")) and "[[Dana Reyes]]" in "".join(v for k, v in files.items() if k.startswith("Timeline/"))
+    assert {"Documents/Title 5.md", "Documents/Title 6.md", "Documents/Title 7.md"} <= set(files)                      # one note per document
+    assert "`/Users/me/Documents/Taxes/return.pdf`" in files["Documents/Title 5.md"] and "Topic: [[Taxes]]" in files["Documents/Title 5.md"]
+    topics = {k: v for k, v in files.items() if k.startswith("Topics/")}                                       # no model: the folder / Conversations
+    assert set(topics) == {"Topics/Conversations.md", "Topics/Taxes.md", "Topics/Journal.md"} and "[[Dana Reyes]]" in topics["Topics/Conversations.md"]
+    assert "Topics: [[Conversations]]" in files["People/Dana Reyes.md"]
+    named = KB.plan(sample_notes(), topics={"id1": "Family", "id5": "Money", "id6": "Money"})
+    assert "[[Dana Reyes]]" in named["Topics/Family.md"] and "Title 6" in named["Topics/Money.md"] and "Topics: [[Conversations]], [[Family]]" in named["People/Dana Reyes.md"]
 
 
 def test_plan_bounds_note_size_and_handles_empty_input():
@@ -262,17 +267,17 @@ def test_publish_is_private_idempotent_and_never_overwrites_user_edits(tmp_path)
     assert "People/Dana Reyes.md" in r3.kept_user_edits and "Fresh" not in mine.read_text() and "birthday is May 3" in mine.read_text()
     assert "People/Dana Reyes.md" in KB.publish(root, changed).kept_user_edits                      # and it stays the user's from then on
     # freshness: a file that changed between our look and our rename is not replaced, and no temp files are left behind
-    f = root / "Documents" / "Taxes.md"; assert KB._atomic_write(f, "new", expect_sha="stale") is False and "Title 5" in f.read_text()
+    f = root / "Documents" / "Title 5.md"; assert KB._atomic_write(f, "new", expect_sha="stale") is False and "Title 5" in f.read_text()
     assert not [p for p in root.rglob(".arjunos-*") if p.name != KB.MANIFEST]                     # only the manifest remains: no temp files
 
 
 def test_publish_name_clash_with_a_users_file_stale_removal_and_reset(tmp_path):
     root = tmp_path / "kb"; (root / "Documents").mkdir(parents=True)
-    (root / "Documents" / "Taxes.md").write_text("# My own taxes note\nkeep me\n")                     # the user already has a note with this name
+    (root / "Documents" / "Title 5.md").write_text("# My own taxes note\nkeep me\n")                     # the user already has a note with this name
     files = KB.plan(sample_notes(), now=1.79e9)
     r = KB.publish(root, files)
-    assert r.renamed == {"Documents/Taxes.md": "Documents/Taxes (ArjunOS).md"} and (root / "Documents" / "Taxes.md").read_text().startswith("# My own taxes")
-    assert (root / "Documents" / "Taxes (ArjunOS).md").exists()
+    assert r.renamed == {"Documents/Title 5.md": "Documents/Title 5 (ArjunOS).md"} and (root / "Documents" / "Title 5.md").read_text().startswith("# My own taxes")
+    assert (root / "Documents" / "Title 5 (ArjunOS).md").exists()
     # an entity that disappears: its untouched note is removed, an edited one becomes the user's
     (root / "People" / "Sam.md").write_text("# Sam\nedited by me\n")
     fewer = KB.plan([n for n in sample_notes() if n.bucket not in ("p1", "p2")], now=1.79e9)
@@ -280,7 +285,7 @@ def test_publish_name_clash_with_a_users_file_stale_removal_and_reset(tmp_path):
     assert not (root / "People" / "Dana Reyes.md").exists() and "People/Dana Reyes.md" in r2.removed and (root / "People" / "Sam.md").read_text().startswith("# Sam\nedited")
     out = KB.remove_generated(root)
     assert out["removed"] >= 3 and out["kept"] == 0 or out["removed"] >= 3
-    assert (root / "Documents" / "Taxes.md").exists() and (root / "People" / "Sam.md").exists() and not (root / KB.MANIFEST).exists()
+    assert (root / "Documents" / "Title 5.md").exists() and (root / "People" / "Sam.md").exists() and not (root / KB.MANIFEST).exists()
     assert not (root / "Timeline").exists() and not (root / "Groups").exists()                          # empty folders it created are gone
 
 
@@ -321,7 +326,7 @@ async def test_service_end_to_end_builds_the_knowledge_base(world):
     r = await s.run(g)
     assert not r["issues"] and r["kept"] >= 5 and r["knowledge"]["portrait"] == "model"
     tree = {p.relative_to(world.kb).as_posix() for p in world.kb.rglob("*.md")}
-    assert {"README.md", "People/Dana Reyes.md", "People/Capitol Hill Realty.md", "Documents/Taxes.md", "Documents/Journal.md"} <= tree
+    assert {"README.md", "People/Dana Reyes.md", "People/Capitol Hill Realty.md", "Topics/Taxes.md", "Topics/Journal.md"} <= tree and sum(t.startswith("Documents/") for t in tree) >= 3
     assert not any(t.startswith("Groups/") for t in tree)                                              # the bystander group chat was judged junk: nothing kept
     chats = [p for p in g.calls if 'Chat: "' in p]; assert len(chats) == 3 and not any("123456" in p for p in g.calls)     # the spam-filtered short code was never read
     assert not any(("package.json" in p or "frames/" in p or "inside a git repo" in p) for p in g.calls)                  # pruned folders never reached the model
@@ -369,7 +374,7 @@ async def test_nothing_is_read_for_an_unselected_source(world):
 async def test_unreadable_messages_are_an_issue_and_files_still_work(world):
     world.svc.messages_db = world.home / "missing.db"
     r = await world.svc.run(world.gen)
-    assert [i["code"] for i in r["issues"]] == ["missing"] and r["kept"] >= 2 and (world.kb / "Documents" / "Taxes.md").exists()
+    assert [i["code"] for i in r["issues"]] == ["missing"] and r["kept"] >= 2 and (world.kb / "Topics" / "Taxes.md").exists()
 
 
 async def test_audit_trail_has_counts_never_content(world):

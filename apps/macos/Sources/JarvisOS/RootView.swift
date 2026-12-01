@@ -96,6 +96,7 @@ struct SectionContent: View {
         case .documents: WorkspaceToolScreen(section) { DocumentsTab() }
         case .compare: WorkspaceToolScreen(section) { CompareTab() }
         case .cookbook: WorkspaceToolScreen(section) { CookbookTab() }
+        case .meetings: WorkspaceToolScreen(section) { MeetingsTab() }
         case .models: ModelsView()
         case .tools: McpView()
         case .memory: MemoryView()

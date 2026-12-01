@@ -259,7 +259,10 @@ struct PersonalKnowledgeView: View {
     private func runNow() async {
         guard let c = model.bridge else { error = "The local bridge isn't running. Open Settings → Diagnostics to restart it."; return }
         busy = true; defer { busy = false }
-        do { let _: KDAny = try await c.send("POST", "/v1/knowledge/run", body: ["mode": "auto"]); error = nil } catch { self.error = friendly(error) }
+        if let k = try? await c.knowledgeSettings(), k.knowledgePhotos == true {         // photos come from PhotoKit, so the app exports them first
+            if let problem = await PhotosExport.run(days: k.knowledgePhotosDays ?? 730) { self.error = problem }
+        }
+        do { let _: KDAny = try await c.send("POST", "/v1/knowledge/run", body: ["mode": "auto"]); if PhotosExport.lastProblem == nil { error = nil } } catch { self.error = friendly(error) }
         await refreshStatus()
     }
 

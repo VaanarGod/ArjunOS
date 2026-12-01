@@ -7,6 +7,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- Work → Meetings: notices calls (off until you switch it on), records your mic and the other side, transcribes on the Mac with Whisper and writes notes with a local model only. Recordings are deleted once the transcript is made.
+- Knowledge is organised by topic: a local model names a topic for each item and folds small topics into the nearest big one (with the nomic-embed-text embedding model when installed). Each file gets its own note, topics replace the old timeline, and every note links to its topics.
+- Photos in Knowledge (off by default): the app reads your Photos library on the Mac (no cloud), and each day's photos are described by the knowledge model (qwen3.5:2b can see), with Apple's on-device labels and text as a fallback. Screenshots are skipped.
+- Chat shows "Used N notes from Knowledge" when an answer drew on your knowledge base.
+- Images in voice mode on the iPhone: take or pick up to 4 photos and ask about them.
+- iPhone replies are spoken with the Mac's Kokoro "Jarvis" voice by default, sentence by sentence, so speech starts sooner.
+- Kokoro "Jarvis" voice (a mix of two British voices), a speed slider, and an optional faster voice model (about 350 MB).
+- Settings → Remote access → Redeploy to iPhone, shown only on the owner's Mac where the source folder and `scripts/install-iphone.sh` exist.
+
+### Changed
+- Knowledge scans cover up to 400 items per run (was 150) and look back 2 years of messages and photos by default, and every source gets a fair share of each run so folders are no longer crowded out by chats.
+- MCP servers start on first use and stop after 5 minutes idle (set `"keep_running": true` to keep one always on); their tool lists are cached so models still see them.
+- WhatsApp's connection runs only during knowledge scans unless you choose "Stay connected all the time".
+
+### Fixed
+- Weather answers: small models no longer make up a forecast. ArjunOS now has a built-in guide for the Open-Meteo server that fills in the place's coordinates and turns the forecast into plain dated lines.
+- When a model went silent after using a tool, the chat now asks it once more for an answer instead of showing nothing.
+- A macOS 27.3 crash in the text-input cursor indicator (ArjunOS turns that indicator off for itself only).
+
 ## [0.2.0] - 2026-11-30
 
 ### Added

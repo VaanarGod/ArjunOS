@@ -1,0 +1,27 @@
+{
+  "app": "Zoom",
+  "duration": 754,
+  "ended": 1764540754.0,
+  "error": null,
+  "id": "a1b2c3d4e5f6",
+  "model": "ollama|qwen3.5:2b",
+  "segments": 2,
+  "started": 1764540000.0,
+  "status": "done",
+  "summary": "## Summary\nThe team agreed to ship on Friday.\n\n## Action items\n- [ ] You: send the notes",
+  "title": "Release sync",
+  "transcript": [
+    {
+      "end": 3.5,
+      "speaker": "Others",
+      "start": 1.0,
+      "text": "Let's ship on Friday."
+    },
+    {
+      "end": 6.0,
+      "speaker": "You",
+      "start": 4.0,
+      "text": "I'll send the notes."
+    }
+  ]
+}

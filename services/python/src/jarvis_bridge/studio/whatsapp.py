@@ -55,16 +55,55 @@ class WhatsAppGateway:
         self.last_error: str | None = None
         self.handled = 0
         self._http = http
+        self._holds = 0                         # knowledge scans in progress (the bridge stays up while any runs)
+        self._stop_timer: asyncio.TimerHandle | None = None   # one-shot: stops a bridge that is only up for a while
+
+    # ---- when it runs ----
+    # "scan" (default): the bridge only runs while ArjunOS scans for knowledge (plus a short grace so messages that arrived
+    #   meanwhile, delivered by WhatsApp on connect, get answered), when a routine sends a result, and for a while after it is
+    #   switched on in Settings (to pair). "always": it stays connected the whole time (about 120 MB of memory).
+    SCAN_GRACE = 120.0
+    PAIR_WINDOW = 900.0
+    DELIVER_GRACE = 60.0
+
+    @property
+    def always_on(self) -> bool: return bool(self.cfg.read().get("always_on"))
+
+    def _linger(self, seconds: float):
+        """Stop the bridge `seconds` from now unless something needs it longer (a scan in progress, or always-on)."""
+        if self.always_on: return
+        loop = asyncio.get_running_loop()
+        when = loop.time() + seconds
+        if self._stop_timer is not None:
+            if self._stop_timer.when() >= when: return
+            self._stop_timer.cancel()
+        self._stop_timer = loop.call_later(seconds, lambda: loop.create_task(self._timed_stop()))
+
+    async def _timed_stop(self):
+        self._stop_timer = None
+        if self._holds or self.always_on: return
+        if self.proc is not None: self.audit(actor="system", decision="whatsapp_paused", detail={"reason": "idle"}); await self.stop()
+
+    async def begin_scan(self):
+        """A knowledge scan started: connect (if WhatsApp is switched on) and stay connected until it ends."""
+        self._holds += 1
+        if self._stop_timer is not None: self._stop_timer.cancel(); self._stop_timer = None
+        await self.start(reason="scan")
+
+    async def end_scan(self):
+        self._holds = max(0, self._holds - 1)
+        if not self._holds and self.proc is not None: self._linger(self.SCAN_GRACE)
 
     # ---- settings ----
     def settings(self) -> dict:
         d = self.cfg.read()
-        return {"enabled": bool(d.get("enabled")), "consented": bool(d.get("consented")), "allowed": d.get("allowed", []),
+        return {"enabled": bool(d.get("enabled")), "consented": bool(d.get("consented")), "allowed": d.get("allowed", []), "always_on": bool(d.get("always_on")),
                 "installed": self.installed, "node": bool(self._node()), "ffmpeg": bool(shutil.which("ffmpeg", path="/opt/homebrew/bin:/usr/local/bin:/usr/bin")),
                 "offline": self.offline}
 
-    def configure(self, *, enabled=None, consented=None, allowed=None) -> dict:
+    def configure(self, *, enabled=None, consented=None, allowed=None, always_on=None) -> dict:
         def f(d):
+            if always_on is not None: d["always_on"] = bool(always_on)
             if consented is not None: d["consented"] = bool(consented)
             if allowed is not None: d["allowed"] = clean_numbers(allowed)
             if enabled is not None:
@@ -104,9 +143,11 @@ class WhatsAppGateway:
         return self.settings()
 
     # ---- lifecycle ----
-    async def start(self) -> dict:
+    async def start(self, reason: str = "user") -> dict:
+        """reason: "user" (switched on in Settings: stays up a while to pair), "scan", "deliver" or "always" (at bridge start)."""
         s = self.settings()
         if not (s["enabled"] and s["installed"]) or self.offline: return await self.status()
+        if reason == "user": self._linger(self.PAIR_WINDOW)
         if self.proc and self.proc.poll() is None: return await self.status()
         node = self._node()
         if not node: self.last_error = "Node.js is not installed. Install it from nodejs.org or with `brew install node`."; return await self.status()
@@ -124,7 +165,7 @@ class WhatsAppGateway:
         except (ValueError, KeyError, TypeError):
             self.last_error = "The WhatsApp bridge did not start. " + self._log_tail(); await self.stop(); return await self.status()
         if self.task is None or self.task.done(): self.task = asyncio.get_running_loop().create_task(self._loop())
-        self.audit(actor="user", decision="whatsapp_started")
+        self.audit(actor="user" if reason == "user" else "system", decision="whatsapp_started", detail={"reason": reason})
         return await self.status()
 
     def _refresh_script(self):
@@ -147,7 +188,9 @@ class WhatsAppGateway:
         if not st.get("consented"): return "Accept the note about unofficial WhatsApp bridges to continue."
         if not st.get("installed"): return "Install the WhatsApp helper (one download from npm), then switch it on."
         if not st.get("enabled"): return "Switch it on to show the pairing code."
-        if not st.get("running"): return "The helper is not running. " + (st.get("error") or "Switch it off and on again.")
+        if not st.get("running"):
+            if not st.get("always_on") and not st.get("error"): return "Connects only while ArjunOS scans for knowledge, to save memory. Switch it off and on to connect now."
+            return "The helper is not running. " + (st.get("error") or "Switch it off and on again.")
         state = st.get("state")
         if state == "qr": return "Scan the code below with WhatsApp → Linked devices → Link a device."
         if state == "connected": return "Connected."
@@ -158,6 +201,7 @@ class WhatsAppGateway:
         return "Connecting to WhatsApp… the pairing code appears in a few seconds."
 
     async def stop(self):
+        if self._stop_timer is not None: self._stop_timer.cancel(); self._stop_timer = None
         t, self.task = self.task, None
         if t: t.cancel()
         if self.proc and self.proc.poll() is None:
@@ -264,6 +308,12 @@ class WhatsAppGateway:
     async def deliver(self, title: str, body: str) -> bool:
         """Routine results: to your own chat (the first allowed number when the account's own id is unknown)."""
         st = await self.status()
+        if not st["running"] and st["enabled"] and not self.always_on:                    # asleep: connect just to send this
+            st = await self.start(reason="deliver")
+            for _ in range(40):
+                if not st["running"] or st["state"] == "connected": break
+                await asyncio.sleep(0.5); st = await self.status()
+            if st["running"]: self._linger(self.DELIVER_GRACE)
         target = st.get("me") or (self.settings()["allowed"] or [None])[0]
         if not (st["running"] and st["state"] == "connected" and target): return False
         return await self.send(f"{target}@s.whatsapp.net", f"*{title}*\n{body}")

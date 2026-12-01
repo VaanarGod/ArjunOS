@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import SwiftUI
+import PhotosUI
 import AVFoundation
 import JarvisCore
 
@@ -61,6 +62,9 @@ struct VoiceScreen: View {
     @Environment(VoiceController.self) private var voice
     @State private var holding = false
     @State private var showSettings = false
+    @State private var pickedItems: [PhotosPickerItem] = []
+    @State private var showLibrary = false
+    @State private var showCamera = false
 
     var body: some View {
         @Bindable var v = voice
@@ -77,6 +81,7 @@ struct VoiceScreen: View {
                     Text(stateLine).font(.headline).foregroundStyle(PhoneTheme.text).contentTransition(.opacity).animation(.default, value: stateLine)
                     transcript
                     Spacer(minLength: 0)
+                    if !model.pendingPhotos.isEmpty { photoStrip }
                     controls
                 }
                 .padding(.horizontal, 20).padding(.bottom, 14)
@@ -86,6 +91,17 @@ struct VoiceScreen: View {
                 ToolbarItem(placement: .topBarTrailing) { Button { showSettings = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Voice settings") }
             }
             .sheet(isPresented: $showSettings) { VoiceSettingsView().presentationDetents([.medium, .large]) }
+            .photosPicker(isPresented: $showLibrary, selection: $pickedItems, maxSelectionCount: CompanionClient.maxImages, matching: .images)
+            .onChange(of: pickedItems) { _, items in
+                guard !items.isEmpty else { return }
+                pickedItems = []
+                Task {
+                    for it in items {
+                        if let d = try? await it.loadTransferable(type: Data.self), let img = UIImage(data: d) { addPhoto(img) }
+                    }
+                }
+            }
+            .fullScreenCover(isPresented: $showCamera) { CameraPicker { img in showCamera = false; if let img { addPhoto(img) } }.ignoresSafeArea() }
             .onDisappear { Task { await voice.stopAll() } }
         }
     }
@@ -133,8 +149,39 @@ struct VoiceScreen: View {
         .animation(.easeInOut(duration: 0.2), value: voice.partial)
     }
 
+    /// Photos waiting to go with the next spoken question.
+    private var photoStrip: some View {
+        HStack(spacing: 8) {
+            ForEach(model.pendingPhotos) { a in
+                if let b = a.imageBase64, let d = Data(base64Encoded: b), let img = UIImage(data: d) {
+                    Image(uiImage: img).resizable().scaledToFill().frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(alignment: .topTrailing) {
+                            Button { model.pendingPhotos.removeAll { $0.id == a.id } } label: {
+                                Image(systemName: "xmark.circle.fill").font(.callout).foregroundStyle(.white, .black.opacity(0.6))
+                            }.offset(x: 6, y: -6).accessibilityLabel("Remove photo")
+                        }
+                }
+            }
+            Text("Ask about \(model.pendingPhotos.count == 1 ? "this photo" : "these photos")").font(.caption).foregroundStyle(PhoneTheme.muted)
+            Spacer(minLength: 0)
+        }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private func addPhoto(_ img: UIImage) {
+        guard model.pendingPhotos.count < CompanionClient.maxImages, let a = PhotoAttach.attachment(img) else { return }
+        withAnimation(PhoneTheme.spring) { model.pendingPhotos.append(a) }
+    }
+
     private var controls: some View {
-        HStack(spacing: 28) {
+        HStack(spacing: 20) {
+            Menu {
+                Button { showCamera = true } label: { Label("Take photo", systemImage: "camera") }
+                    .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
+                Button { showLibrary = true } label: { Label("Choose from library", systemImage: "photo.on.rectangle") }
+            } label: { circle(model.pendingPhotos.isEmpty ? "camera" : "camera.fill", model.pendingPhotos.isEmpty ? PhoneTheme.raised : PhoneTheme.accent.opacity(0.35)) }
+                .disabled(model.pendingPhotos.count >= CompanionClient.maxImages)
+                .accessibilityLabel("Add a photo to your question")
             Button { Task { await voice.stopAll() } } label: { circle("stop.fill", PhoneTheme.raised) }
                 .disabled(!voice.isActive).opacity(voice.isActive ? 1 : 0.4).accessibilityLabel("Stop")
             // Push-to-talk: press and hold to record, release to send.
@@ -218,5 +265,35 @@ struct VoiceSettingsView: View {
             .navigationTitle("Voice settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
+    }
+}
+
+/// Photos for the Mac: at most 1280 px on the long side, JPEG, so a question with a picture stays quick to send.
+enum PhotoAttach {
+    static func attachment(_ image: UIImage, maxSide: CGFloat = 1280) -> Attachment? {
+        let scale = min(1, maxSide / max(image.size.width, image.size.height))
+        let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+        let fmt = UIGraphicsImageRendererFormat.default(); fmt.scale = 1
+        let small = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        guard let jpg = small.jpegData(compressionQuality: 0.72) else { return nil }
+        return Attachment(name: "Photo.jpg", kind: "image", bytes: jpg.count, imageBase64: jpg.base64EncodedString())
+    }
+}
+
+/// The camera, for "what is this?" questions in voice mode.
+struct CameraPicker: UIViewControllerRepresentable {
+    let done: (UIImage?) -> Void
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let p = UIImagePickerController(); p.sourceType = .camera; p.delegate = context.coordinator; return p
+    }
+    func updateUIViewController(_ vc: UIImagePickerController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(done) }
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let done: (UIImage?) -> Void
+        init(_ done: @escaping (UIImage?) -> Void) { self.done = done }
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            done(info[.originalImage] as? UIImage)
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
     }
 }

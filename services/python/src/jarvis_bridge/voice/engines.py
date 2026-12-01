@@ -82,10 +82,10 @@ class VoiceEngines:
         if (v / ".complete").is_file():
             m, t, d = _first(v, "*/*.onnx"), _first(v, "*/tokens.txt"), _first(v, "*/espeak-ng-data")
             if m and t and d: f.piper_voice = {"model": m, "tokens": t, "data_dir": d}
-        k = self.dir / "tts" / "kokoro-multi-lang-v1_0"
-        if (k / ".complete").is_file():
+        for k, full in ((self.dir / "tts" / "kokoro-multi-lang-v1_0-full", True), (self.dir / "tts" / "kokoro-multi-lang-v1_0", False)):   # full model first: faster
+            if not (k / ".complete").is_file(): continue
             m, vs, t, d = _first(k, "*/model*.onnx"), _first(k, "*/voices.bin"), _first(k, "*/tokens.txt"), _first(k, "*/espeak-ng-data")
-            if m and vs and t and d: f.kokoro = {"model": m, "voices": vs, "tokens": t, "data_dir": d, "lexicon_zh": _first(k, "*/lexicon-zh.txt")}
+            if m and vs and t and d: f.kokoro = {"model": m, "voices": vs, "tokens": t, "data_dir": d, "lexicon_zh": _first(k, "*/lexicon-zh.txt"), "full": full}; break
         return f
 
     def status(self) -> dict:
@@ -110,9 +110,11 @@ class VoiceEngines:
                                  "offer": [] if parakeet_ready else need(None if f.sherpa_stt else "tool.sherpa-onnx", None if f.parakeet else "stt.parakeet-tdt-0.6b-v2")},
                                 {"id": "apple", "title": "Apple on-device speech", "ready": True, "via": "macOS", "offer": []}]},
             "tts": {"setting": c.voice_tts, "active": self.tts_engine(f), "speak_replies": c.voice_speak_replies,
-                    "kokoro_voice": kvoice, "kokoro_voices": [v | {"picked": v["id"] in picked} for v in K.voices()],
+                    "kokoro_voice": kvoice, "speed": getattr(c, "voice_speed", 1.0), "kokoro_voices": [v | {"picked": v["id"] in picked} for v in K.voices()],
                     "engines": [{"id": "kokoro", "title": "Kokoro", "ready": kokoro_ready, "via": "sherpa-onnx" if kokoro_ready else None,
-                                 "offer": [] if kokoro_ready else need(None if f.sherpa_tts else "tool.sherpa-onnx", None if f.kokoro else "tts.kokoro-multi-lang-v1_0")},
+                                 "offer": [] if kokoro_ready else need(None if f.sherpa_tts else "tool.sherpa-onnx", None if f.kokoro else "tts.kokoro-multi-lang-v1_0"),
+                                 "full_model": bool(f.kokoro and f.kokoro.get("full")),
+                                 "faster": [] if not f.kokoro or f.kokoro.get("full") else ["tts.kokoro-multi-lang-v1_0-full"]},
                                 {"id": "piper", "title": "Piper", "ready": piper_ready, "via": "sherpa-onnx" if piper_ready else None,
                                  "offer": [] if piper_ready else need(None if f.sherpa_tts else "tool.sherpa-onnx", None if f.piper_voice else "tts.piper-libritts_r-medium")},
                                 {"id": "apple", "title": "Apple voices", "ready": True, "via": "macOS", "offer": []}]},
@@ -175,16 +177,22 @@ class VoiceEngines:
         engine = "kokoro" if voice and f.sherpa_tts and f.kokoro else self.tts_engine(f)
         if voice and engine != "kokoro": raise VoiceError(409, "Kokoro isn't installed yet. Download it in Settings → Voice.")
         if engine == "apple": raise VoiceError(409, "No local voice is installed; the app speaks with an Apple voice instead.")
+        speed = min(1.4, max(0.7, float(getattr(self.settings.value, "voice_speed", 1.0) or 1.0)))    # 1 = normal; higher = faster
         with tempfile.TemporaryDirectory(prefix="arjun-voice-") as td:
             out = Path(td) / "out.wav"
             if engine == "kokoro":
-                k, vid = f.kokoro, voice if voice in K.VOICE_IDS else getattr(self.settings.value, "voice_kokoro_voice", K.DEFAULT_VOICE)
-                args = [str(f.sherpa_tts), f"--kokoro-model={k['model']}", f"--kokoro-voices={k['voices']}", f"--kokoro-tokens={k['tokens']}",
-                        f"--kokoro-data-dir={k['data_dir']}", f"--kokoro-lang={K.lang(vid)}", f"--sid={K.sid(vid)}"]
+                k, vid = f.kokoro, voice if voice in K.ALL_IDS else getattr(self.settings.value, "voice_kokoro_voice", K.DEFAULT_VOICE)
+                vid = vid if vid in K.ALL_IDS else K.DEFAULT_VOICE
+                try: table = K.blend_file(k["voices"], vid) if vid in K.BLENDS else k["voices"]
+                except (OSError, ValueError) as e: raise VoiceError(502, f"Couldn't prepare the {vid} voice ({e}).")
+                args = [str(f.sherpa_tts), f"--kokoro-model={k['model']}", f"--kokoro-voices={table}", f"--kokoro-tokens={k['tokens']}",
+                        f"--kokoro-data-dir={k['data_dir']}", f"--kokoro-lang={K.lang(vid)}", f"--sid={K.sid(vid)}",
+                        f"--kokoro-length-scale={K.length(vid) / speed:.3f}"]
                 if K.lang(vid) == "zh" and k.get("lexicon_zh"): args.append(f"--kokoro-lexicon={k['lexicon_zh']}")     # Chinese is read with the package's lexicon
             else:
                 v = f.piper_voice
-                args = [str(f.sherpa_tts), f"--vits-model={v['model']}", f"--vits-tokens={v['tokens']}", f"--vits-data-dir={v['data_dir']}"]
+                args = [str(f.sherpa_tts), f"--vits-model={v['model']}", f"--vits-tokens={v['tokens']}", f"--vits-data-dir={v['data_dir']}",
+                        f"--vits-length-scale={1 / speed:.3f}"]
             said = " " + text if text.startswith("-") else text                  # never read as one of the program's own options
             self._exec([*args, "--num-threads=4", f"--output-filename={out}", said], f, TTS_TIMEOUT)
             if not out.is_file(): raise VoiceError(502, "The voice program did not produce audio.")

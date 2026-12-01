@@ -121,6 +121,7 @@ struct ActivityChip: View {
             case "memory_used": Image(systemName: "brain").foregroundStyle(Color.purple)
             case "vault_used": Image(systemName: "books.vertical").foregroundStyle(Color.teal)
             case "vault_saved": Image(systemName: "square.and.pencil").foregroundStyle(Color.teal)
+            case "knowledge_used": Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(Color.orange)
             case "calendar": Image(systemName: "calendar.badge.plus").foregroundStyle(Color.red)
             case "apple_notes": Image(systemName: "note.text").foregroundStyle(Color.yellow)
             case "files": Image(systemName: "doc.text.magnifyingglass").foregroundStyle(Color.mint)

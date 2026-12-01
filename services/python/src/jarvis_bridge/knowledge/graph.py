@@ -22,8 +22,8 @@ MAX_TAGS = 60
 EXCERPT = 150
 
 # The folders ArjunOS itself writes get fixed colours; any other folder gets a stable colour from its name, so a colour never changes between runs.
-CATEGORY_ORDER = ("Overview", "People", "Groups", "Documents", "Notes", "Timeline")
-CATEGORY_COLORS = {"Overview": "#E8ECF4", "People": "#5AA9FF", "Groups": "#A78BFA", "Documents": "#F5B14C", "Notes": "#5EDC9A", "Timeline": "#6FD3E0", "Loose notes": "#9AA3B5"}
+CATEGORY_ORDER = ("Overview", "Topics", "People", "Groups", "Documents", "Notes", "Photos", "Timeline")   # Timeline: knowledge bases built before topics
+CATEGORY_COLORS = {"Overview": "#E8ECF4", "Topics": "#6FD3E0", "People": "#5AA9FF", "Groups": "#A78BFA", "Documents": "#F5B14C", "Notes": "#5EDC9A", "Photos": "#F07CA8", "Timeline": "#7FA7C9", "Loose notes": "#9AA3B5"}
 
 
 def color_for(name: str) -> str:

@@ -171,7 +171,7 @@ async def test_empty_reply_after_a_command_never_leaves_silence(tmp_path):
     from test_shell import Driver, Passthrough
     from jarvis_bridge.tools.sandbox import ShellSandbox
     svc, _ = make(tmp_path); drv = Driver(ShellSandbox(tmp_path / "w", backend=Passthrough())); svc.shell = drv.runner
-    model = Script(["<shell>echo hi</shell>"], [""])
+    model = Script(["<shell>echo hi</shell>"], [""], [""])                              # silent, and silent again when asked once more
     ev = []
     async for e in run_chat(model, "m", [ChatMessage("user", "run echo hi")], svc):
         ev.append(e)
@@ -223,3 +223,17 @@ async def test_openai_compatible_reports_reasoning_chunks():
     o = OpenAICompatProvider("http://127.0.0.1:1234/v1", provider_id="lmstudio", transport=httpx.MockTransport(lambda r: httpx.Response(200, text=body)))
     chunks = [c async for c in o.chat_stream("m", [ChatMessage("user", "x")])]
     assert chunks[0].thinking and "".join(c.delta for c in chunks) == "Hi"
+
+
+async def test_a_model_that_goes_quiet_after_a_tool_is_asked_once_more_and_its_answer_is_shown(tmp_path):
+    from test_shell import Driver, Passthrough
+    from jarvis_bridge.tools.sandbox import ShellSandbox
+    svc, _ = make(tmp_path); drv = Driver(ShellSandbox(tmp_path / "w", backend=Passthrough())); svc.shell = drv.runner
+    model = Script(["<shell>echo hi</shell>"], [""], ["It printed hi."])
+    ev = []
+    async for e in run_chat(model, "m", [ChatMessage("user", "run echo hi")], svc):
+        ev.append(e)
+        if "approval" in e: drv.policy.resolve(e["approval"]["id"], True)
+    assert "It printed hi." in text_of(ev) and "I ran the command above" not in text_of(ev) and ev[-1].get("done")
+    last = model.calls[-1]
+    assert "Answer my original question now" in last[-1].content and "Do not use any tools now" in last[0].content

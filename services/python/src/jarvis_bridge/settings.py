@@ -55,6 +55,8 @@ class BridgeSettings:
     knowledge_imessage_chats: list = field(default_factory=list)   # chat GUIDs to read; ["*"] = every chat. Nothing is read until chats are chosen
     knowledge_whatsapp: bool = False        # read WhatsApp desktop's ChatStorage.sqlite (needs Full Disk Access)
     knowledge_whatsapp_chats: list = field(default_factory=list)   # chat JIDs to read; ["*"] = every chat. Nothing is read until chats are chosen
+    knowledge_photos: bool = False          # read photos the app exported with PhotoKit (one item per day; needs the Photos permission)
+    knowledge_photos_days: int = 730        # how far back to read photos
     knowledge_notes: bool = False           # read Apple Notes (NoteStore.sqlite; needs Full Disk Access). Locked and deleted notes are never read
     knowledge_imessage_days: int = 90       # how far back to read messages
     knowledge_folders: list = field(default_factory=list)          # "downloads" | "desktop" | "documents" | an absolute folder path
@@ -69,7 +71,7 @@ class BridgeSettings:
     knowledge_schedule_interval_hours: int = 24   # interval: hours between runs
     knowledge_schedule_ac_only: bool = True # skip scheduled runs while the Mac is on battery
     knowledge_schedule_min_free_mb: int = 3000    # skip scheduled runs when less memory than this is free (so they never fight the user's own models)
-    knowledge_max_items_per_run: int = 150  # most items summarised in one run (the next run continues where it stopped)
+    knowledge_max_items_per_run: int = 400  # most items summarised in one run (the next run continues where it stopped)
     semantic_search: str = "off"            # off | auto: rank memories and notes by meaning too, with an embedding model already installed on this Mac
     embedding_model: str = ""               # "endpoint|model" to use; "" = pick the best installed embedding model automatically
     context_max_tokens: int = 8192          # most context window asked of a local model per chat (bigger = reads more, uses more memory); never more than the model has
@@ -77,7 +79,8 @@ class BridgeSettings:
     voice_whisper_model: str = "base.en"    # which Whisper size whisper.cpp uses (ids in downloads/catalog.py WHISPER_GGML)
     voice_tts: str = "auto"                 # auto | kokoro | piper | apple: the voice for spoken replies
     assistant_name: str = "ArjunOS"        # what the assistant calls itself (chosen in setup / Settings → General)
-    voice_kokoro_voice: str = "af_heart"    # the Kokoro voice used for spoken replies (ids in voice/kokoro.py)
+    voice_kokoro_voice: str = "xm_jarvis"   # the Kokoro voice used for spoken replies (ids in voice/kokoro.py ALL_IDS; xm_jarvis is a blend)
+    voice_speed: float = 1.0                # how fast local voices speak (0.7 slower … 1.4 faster)
     voice_kokoro_list: list = field(default_factory=list)   # the Kokoro voices the user ticked for their menus ([] = the recommended ones)
     voice_speak_replies: bool = False       # read every answer aloud
     ocr_mode: str = "auto"                  # auto | off: read scanned PDF pages (no selectable text) with a vision model on this Mac
@@ -146,8 +149,8 @@ class BridgeSettings:
         d = str(self.computer_display or "").strip().lower()
         if d not in ("main", "cursor") and not (len(d) == 1 and d in "123456789"): raise ValueError("computer_display must be main, cursor or a number 1-9")
         self.computer_display = d
-        for k in ("knowledge_enabled", "knowledge_consented", "knowledge_imessage", "knowledge_whatsapp", "knowledge_notes", "knowledge_portrait", "knowledge_auto_context", "knowledge_schedule_ac_only"): setattr(self, k, bool(getattr(self, k)))
-        for k, lo, hi in (("knowledge_schedule_hour", 0, 23), ("knowledge_schedule_interval_hours", 1, 168), ("knowledge_schedule_min_free_mb", 256, 65_536), ("knowledge_imessage_days", 1, 3650), ("knowledge_context_chars", 800, 20_000), ("knowledge_max_items_per_run", 1, 5000),
+        for k in ("knowledge_enabled", "knowledge_consented", "knowledge_imessage", "knowledge_whatsapp", "knowledge_notes", "knowledge_photos", "knowledge_portrait", "knowledge_auto_context", "knowledge_schedule_ac_only"): setattr(self, k, bool(getattr(self, k)))
+        for k, lo, hi in (("knowledge_schedule_hour", 0, 23), ("knowledge_schedule_interval_hours", 1, 168), ("knowledge_schedule_min_free_mb", 256, 65_536), ("knowledge_imessage_days", 1, 3650), ("knowledge_photos_days", 1, 3650), ("knowledge_context_chars", 800, 20_000), ("knowledge_max_items_per_run", 1, 5000),
                           ("knowledge_num_ctx", 2048, 131_072), ("knowledge_window_bytes", 1000, 40_000)):
             if not (lo <= int(getattr(self, k)) <= hi): raise ValueError(f"{k} must be between {lo} and {hi}")
             setattr(self, k, int(getattr(self, k)))
@@ -171,9 +174,11 @@ class BridgeSettings:
         self.context_max_tokens = int(self.context_max_tokens)
         if self.voice_stt not in ("auto", "whisper", "parakeet", "apple"): raise ValueError("voice_stt must be auto, whisper, parakeet or apple")
         if self.voice_tts not in ("auto", "kokoro", "piper", "apple"): raise ValueError("voice_tts must be auto, kokoro, piper or apple")
-        from .voice.kokoro import VOICE_IDS
-        if self.voice_kokoro_voice not in VOICE_IDS: raise ValueError("voice_kokoro_voice must be one of the Kokoro voices")
-        if not isinstance(self.voice_kokoro_list, list) or any(v not in VOICE_IDS for v in self.voice_kokoro_list):
+        from .voice.kokoro import ALL_IDS
+        if self.voice_kokoro_voice not in ALL_IDS: raise ValueError("voice_kokoro_voice must be one of the Kokoro voices")
+        if not (0.7 <= float(self.voice_speed) <= 1.4): raise ValueError("voice_speed must be between 0.7 and 1.4")
+        self.voice_speed = round(float(self.voice_speed), 2)
+        if not isinstance(self.voice_kokoro_list, list) or any(v not in ALL_IDS for v in self.voice_kokoro_list):
             raise ValueError("voice_kokoro_list must list Kokoro voices")
         self.voice_kokoro_list = list(dict.fromkeys(self.voice_kokoro_list))
         if self.voice_whisper_model not in ("base.en", "small.en", "medium.en", "large-v3-turbo", "large-v3"):
