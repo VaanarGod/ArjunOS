@@ -9,7 +9,7 @@ Ported from Sentient OS `Engine/Triage.swift` and `Verdict.swift`. What carries 
   * FAIL-CLOSED `decide()`: unparseable reply -> junk; sensitive -> sensitive; junk -> junk; empty summary -> junk; a high-risk identifier in a would-be
     survivor (US SSN, Luhn-valid card, passport number) -> the whole item is dropped as sensitive. "Can't tell" never means "keep".
   * lenient `parse()`: strict JSON first, then per-field recovery, so one malformed key does not sink an otherwise valid keeper
-  * junk and sensitive items leave no trace (only the pointer that stops them being read again)
+  * junk and sensitive items never enter the knowledge base; the model's summary of them goes only to the local activity log (activity.py, codes masked) so the owner can keep one anyway
 Changed for ArjunOS: the prompts are condensed for small local models (Sentient's are written for a 4B model with a 16k context; ArjunOS often runs 8k) and word their
 examples independently; the item text is fenced with ArjunOS's nonce-based untrusted wrapper; the reply is constrained with a JSON schema where the server supports it
 (property order puts the summary first); and ONE retry is allowed on an unparseable reply before failing closed (Sentient only retries for Mail).
@@ -44,6 +44,7 @@ class Outcome:
     title: str | None
     summary: str
     reason: Reason
+    understood: str = ""      # what the model wrote, even for an item it dropped: shown only in the local activity log
 
 
 # JSON schema handed to servers that can constrain decoding (Ollama `format`). Property order = generation order: summary FIRST.
@@ -182,9 +183,9 @@ def decide(text: str) -> Outcome:
     if p is None: return Outcome(Verdict.JUNK, None, "", Reason.PARSE_FAILED)
     summary = " ".join(p.summary.split())[:MAX_SUMMARY_CHARS]
     title = " ".join(p.title.split())[:MAX_TITLE_CHARS] or None
-    if p.sensitive: return Outcome(Verdict.SENSITIVE, None, "", Reason.SENSITIVE)       # nothing of a sensitive item is carried forward
-    if p.junk: return Outcome(Verdict.JUNK, title, summary, Reason.MODEL_JUNK)
+    if p.sensitive: return Outcome(Verdict.SENSITIVE, None, "", Reason.SENSITIVE, summary)   # nothing of a sensitive item enters the knowledge base
+    if p.junk: return Outcome(Verdict.JUNK, title, summary, Reason.MODEL_JUNK, summary)
     if not summary: return Outcome(Verdict.JUNK, title, summary, Reason.EMPTY_SUMMARY)
     if contains_high_risk_pii(summary) or contains_high_risk_pii(title or ""):
-        return Outcome(Verdict.SENSITIVE, None, "", Reason.SENSITIVE)                   # the backstop behind the model: drop the whole item
-    return Outcome(Verdict.SURVIVOR, title, summary, Reason.SURVIVOR)
+        return Outcome(Verdict.SENSITIVE, None, "", Reason.SENSITIVE, summary)          # the backstop behind the model: drop the whole item
+    return Outcome(Verdict.SURVIVOR, title, summary, Reason.SURVIVOR, summary)

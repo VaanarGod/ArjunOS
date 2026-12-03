@@ -237,8 +237,8 @@ public actor BridgeClient {
     // MARK: Streaming chat
     struct ChatBody: Encodable {
         struct Att: Encodable {
-            var name: String; var kind: String; var text: String?; var imageB64: String?; var note: String?
-            enum CodingKeys: String, CodingKey { case name, kind, text, imageB64 = "image_b64", note }
+            var name: String; var kind: String; var text: String?; var imageB64: String?; var note: String?; var pageImages: [String]?
+            enum CodingKeys: String, CodingKey { case name, kind, text, imageB64 = "image_b64", note, pageImages = "page_images" }
         }
         struct Msg: Encodable { var role: String; var content: String; var attachments: [Att]? }
         var endpoint: String; var model: String; var messages: [Msg]
@@ -250,7 +250,8 @@ public actor BridgeClient {
     public func chatStream(endpoint: String, model: String, messages: [ChatMessage], page: PagePayload? = nil, computerMode: String? = nil) throws -> AsyncThrowingStream<ChatEvent, Error> {
         let body = ChatBody(endpoint: endpoint, model: model, messages: messages.map { m in
             .init(role: m.role, content: m.content, attachments: m.attachments?.map {
-                .init(name: $0.name, kind: $0.kind, text: $0.text, imageB64: $0.imageBase64, note: $0.note) })
+                .init(name: $0.name, kind: $0.kind, text: $0.text, imageB64: $0.imageBase64, note: $0.note,
+                      pageImages: $0.pageImages.map { Array($0.prefix(8)) }) })     // scanned PDF pages: used only by models that can see
         }, page: page, computer: computerMode.map { .init(mode: $0) })
         let req = makeRequest("/v1/chat", method: "POST", body: try encoder.encode(body), timeout: 600)
         let session = self.session, decoder = self.decoder

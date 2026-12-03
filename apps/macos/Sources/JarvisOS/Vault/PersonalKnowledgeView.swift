@@ -9,15 +9,16 @@ import JarvisCore
 /// Knowledge: three tabs. "Obsidian" is the existing VaultView, unchanged. "Personal" is the knowledge base built from your own messages, notes and files.
 /// "Graph" is that knowledge base as a 3D map you can explore.
 struct KnowledgeTabs: View {
-    private enum KTab: String, CaseIterable, Identifiable { case obsidian = "Obsidian", personal = "Personal", graph = "Graph"; var id: String { rawValue } }
-    @State private var tab: KTab = .obsidian
+    private enum KTab: String, CaseIterable, Identifiable { case ask = "Ask", obsidian = "Obsidian", personal = "Personal", graph = "Graph"; var id: String { rawValue } }
+    @State private var tab: KTab = .ask
     var body: some View {
         VStack(spacing: 0) {
             Picker("", selection: $tab) {
                 ForEach(KTab.allCases) { t in Text(t.rawValue).tag(t) }
             }
-            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 340).padding(.top, 10).padding(.bottom, 6)
+            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 420).padding(.top, 10).padding(.bottom, 6)
             switch tab {
+            case .ask: AskKnowledgeView()
             case .obsidian: VaultView()
             case .personal: PersonalKnowledgeView()
             case .graph: GraphScreen()
@@ -59,6 +60,7 @@ struct PersonalKnowledgeView: View {
     @State private var error: String?
     @State private var busy = false
     @State private var testing = false
+    @State private var showActivity = false
 
     var body: some View {
         ScrollView {
@@ -151,10 +153,10 @@ struct PersonalKnowledgeView: View {
                 if s.running {
                     let total = max(s.progress.queued, s.progress.done, 1)
                     ProgressView(value: Double(s.progress.done), total: Double(total))
-                    Text("Reading… \(s.progress.done) of \(s.progress.queued) so far. Kept \(s.progress.survivors), skipped \(s.progress.junk).")
+                    Text("Reading… \(s.progress.done) of \(s.progress.queued) so far. Kept \(s.progress.survivors), skipped \(s.progress.junk), left out \(s.progress.sensitive) as sensitive.")
                         .font(.callout).foregroundStyle(.secondary)
                     ForEach(s.progress.sources.keys.sorted(), id: \.self) { k in
-                        if let c = s.progress.sources[k] { Text("• \(k): \(c.done) read, \(c.kept) kept").font(.caption).foregroundStyle(.secondary) }
+                        if let c = s.progress.sources[k] { Text("• \(["imessage": "iMessage", "whatsapp": "WhatsApp", "file": "Files", "note": "Apple Notes", "photo": "Photos"][k] ?? k): \(c.done) read, \(c.kept) kept").font(.caption).foregroundStyle(.secondary) }
                     }
                 } else {
                     Text("\(s.knowledgeNotes) notes in your knowledge base. Over time ArjunOS has read \(s.lifetime.read) items in \(s.lifetime.runs) runs and kept \(s.lifetime.kept).")
@@ -164,7 +166,10 @@ struct PersonalKnowledgeView: View {
                     Text("\(s.progress.sensitive) sensitive items were left out, and \(s.progress.failed) could not be read. Nothing sensitive is stored.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Button { showActivity = true } label: { Label("See what was kept and skipped", systemImage: "list.bullet.rectangle") }
+                    .buttonStyle(GlassButtonStyle(prominent: false)).padding(.top, 2)
             }
+            .sheet(isPresented: $showActivity) { KnowledgeActivitySheet(client: model.bridge) }
         }
     }
 

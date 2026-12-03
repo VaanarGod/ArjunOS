@@ -5,7 +5,11 @@ import JarvisCore
 
 /// A panel that can take the keyboard without making ArjunOS the frontmost app, so the app you are working in stays in front.
 final class FloatingChatPanel: NSPanel {
+    var joinedToIsland = false                    // may sit partly under the menu bar, tucked behind the island
     override var canBecomeKey: Bool { true }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        joinedToIsland ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
     override var canBecomeMain: Bool { false }
 }
 /// The pet never takes focus: clicking it must not steal the keyboard from what you are typing in.
@@ -21,6 +25,8 @@ final class FloatingAssistantController {
     private(set) var settings: FloatingSettings
     private(set) var chatOpen = false
     private(set) var petHovering = false
+    var islandHovering = false                     // set by the island (IslandView.swift)
+    var islandExpanded = false        // taller with a status line (hover, or something is happening)
     private(set) var petPulse = 0                 // bumped on every click so the pet can react
     private(set) var petDragging = false            // true while the pet is being dragged (a Codex pet runs in that direction)
     private(set) var petDragDirection = 1           // +1 right, -1 left
@@ -34,6 +40,7 @@ final class FloatingAssistantController {
     @ObservationIgnored private let hadSavedState: Bool
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private var petPanel: FloatingPetPanel?
+    @ObservationIgnored var islandPanel: FloatingPetPanel?
     @ObservationIgnored private var chatPanel: FloatingChatPanel?
     @ObservationIgnored private let hotKey = GlobalHotKey()
     @ObservationIgnored private var attachedOffset: CGPoint?        // chat origin minus pet origin while the chat is attached to the pet
@@ -75,6 +82,7 @@ final class FloatingAssistantController {
             Task { @MainActor in
                 guard let self, let w = n.object as? NSWindow, w === self.chatPanel else { return }
                 self.mutate { $0.chatWidth = w.frame.width; $0.chatHeight = w.frame.height }
+                if self.chatJoinedToIsland { self.placeChat(); self.syncIsland() }
                 self.chatMovedByUser()
             }
         })
@@ -104,7 +112,14 @@ final class FloatingAssistantController {
 
     func setPetHidden(_ hidden: Bool) {
         mutate { $0.petHidden = hidden }
-        syncPet(); if chatOpen { placeChat() }
+        syncPet(); syncIsland(); if chatOpen { placeChat() }
+    }
+
+    /// Pet, island or both.
+    func setCompanion(_ look: CompanionLook) {
+        guard look != settings.companion else { return }
+        mutate { $0.companion = look; $0.petHidden = false }
+        apply(); if chatOpen { placeChat() }
     }
 
     func setStyle(_ s: PetStyle) { mutate { $0.petStyle = s } }
@@ -165,12 +180,18 @@ final class FloatingAssistantController {
 
     // MARK: Pet window
 
+    var modelForIsland: AppModel? { model }
+    var chatPanelWidth: CGFloat? { chatPanel.map { $0.frame.width } }
+
     var petVisible: Bool { FloatingPolicy.petVisible(mode: settings.displayMode, petHidden: settings.petHidden) }
-    private var attached: Bool { FloatingPolicy.chatAttachesToPet(mode: settings.displayMode, petHidden: settings.petHidden) }
+    var desktopPetVisible: Bool { FloatingPolicy.desktopPetVisible(mode: settings.displayMode, petHidden: settings.petHidden, look: settings.companion) }
+    var islandVisible: Bool { FloatingPolicy.islandVisible(mode: settings.displayMode, petHidden: settings.petHidden, look: settings.companion) }
+    private var chatAnchor: FloatingPolicy.ChatAnchor { FloatingPolicy.chatAnchor(mode: settings.displayMode, petHidden: settings.petHidden, look: settings.companion) }
+    private var attached: Bool { chatAnchor == .pet }
 
     func setHovering(_ on: Bool) { petHovering = on }
 
-    private func apply() { syncPet(); syncChat() }
+    private func apply() { syncPet(); syncIsland(); syncChat() }
 
     private func screen(for id: UInt32?) -> NSScreen? {
         guard let id else { return nil }
@@ -178,7 +199,7 @@ final class FloatingAssistantController {
     }
     private func screenID(_ s: NSScreen) -> UInt32? { (s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value }
     private var anchorScreen: NSScreen { screen(for: settings.petAnchor.screenID) ?? NSScreen.main ?? NSScreen.screens[0] }
-    private func bestScreen(for rect: CGRect) -> NSScreen {
+    func bestScreen(for rect: CGRect) -> NSScreen {
         NSScreen.screens.max { a, b in a.frame.intersection(rect).area < b.frame.intersection(rect).area } ?? NSScreen.main ?? NSScreen.screens[0]
     }
 
@@ -187,7 +208,7 @@ final class FloatingAssistantController {
     }
 
     private func syncPet(animated: Bool = false) {
-        guard petVisible, !NSScreen.screens.isEmpty else { petPanel?.orderOut(nil); return }
+        guard desktopPetVisible, !NSScreen.screens.isEmpty else { petPanel?.orderOut(nil); return }
         let panel = petPanel ?? makePetPanel()
         panel.setFrame(petFrameFromSettings(), display: true, animate: animated && !reduceMotion)
         panel.orderFrontRegardless()
@@ -210,7 +231,7 @@ final class FloatingAssistantController {
         return p
     }
 
-    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     // Called by the pet's window while it is dragged / dropped / clicked.
     func petDragged(to origin: CGPoint) {
@@ -240,7 +261,7 @@ final class FloatingAssistantController {
     func petClicked() { petPulse += 1; toggleChat() }
 
     private func screensChanged() {
-        syncPet()
+        syncPet(); syncIsland()
         if chatOpen { placeChat() }
     }
 
@@ -252,12 +273,15 @@ final class FloatingAssistantController {
         guard open != chatOpen else { if open { focusChat() }; return }
         chatOpen = open
         mutate { $0.chatWasOpen = open }
-        syncChat()
+        syncChat(); syncIsland()
     }
+
+    /// The chat hangs from the island as one shape (no pet on screen, island shown, chat open).
+    var chatJoinedToIsland: Bool { chatOpen && chatAnchor == .island }
 
     func togglePet() { setPetHidden(petVisible) }
 
-    func focusChat() { chatPanel?.makeKeyAndOrderFront(nil); petPanel?.orderFrontRegardless(); focusRequest += 1 }
+    func focusChat() { chatPanel?.makeKeyAndOrderFront(nil); petPanel?.orderFrontRegardless(); islandPanel?.orderFrontRegardless(); focusRequest += 1 }
 
     private func syncChat() {
         if chatOpen { showChat() } else { hideChat() }
@@ -291,7 +315,7 @@ final class FloatingAssistantController {
         let wasVisible = panel.isVisible
         if !wasVisible { panel.alphaValue = reduceMotion ? 1 : 0 }
         panel.makeKeyAndOrderFront(nil)
-        petPanel?.orderFrontRegardless()
+        petPanel?.orderFrontRegardless(); islandPanel?.orderFrontRegardless()
         if !wasVisible && !reduceMotion { NSAnimationContext.runAnimationGroup { $0.duration = 0.16; panel.animator().alphaValue = 1 } }
         model?.clearDone()
         focusRequest += 1
@@ -306,11 +330,17 @@ final class FloatingAssistantController {
     }
 
     /// Puts the chat beside the pet (or at its saved spot when there is no pet) and remembers how far it sits from the pet.
-    private func placeChat(keepOffset: Bool = false) {
+    func placeChat(keepOffset: Bool = false) {
         guard let panel = chatPanel else { return }
+        panel.joinedToIsland = chatAnchor == .island
+        panel.isMovableByWindowBackground = chatAnchor != .island
         let size = settings.chatSize
         var frame: CGRect
-        if attached, let pet = petPanel, pet.isVisible || petVisible {
+        if chatAnchor == .island, let island = islandPanel {
+            attachedOffset = nil
+            let screen = bestScreen(for: island.frame)
+            frame = FloatingLayout.chatFrame(belowIsland: islandFrame(expanded: false, on: screen), chatSize: size, visible: screen.visibleFrame)
+        } else if attached, let pet = petPanel, pet.isVisible || petVisible {
             let petFrame = pet.frame
             let screen = bestScreen(for: petFrame)
             if keepOffset, let off = attachedOffset {
@@ -337,6 +367,7 @@ final class FloatingAssistantController {
     /// The user dragged or resized the chat window: remember it (as an offset from the pet, or as a screen position without one).
     private func chatMovedByUser() {
         guard let c = chatPanel, c.isVisible else { return }
+        if chatAnchor == .island { return }          // it opens under the island each time
         if attached, let pet = petPanel {
             attachedOffset = CGPoint(x: c.frame.origin.x - pet.frame.origin.x, y: c.frame.origin.y - pet.frame.origin.y)
         } else {

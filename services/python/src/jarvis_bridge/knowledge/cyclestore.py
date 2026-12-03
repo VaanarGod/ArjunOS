@@ -120,6 +120,11 @@ class CycleStore:
                        "floor_tie=excluded.floor_tie, updated=excluded.updated", (bucket, top[0], top[1], floor[0], floor[1], now))
         return self._commit(w)
 
+    def add_note(self, note: NoteDraft) -> CommitOutcome:
+        """The user kept a skipped item anyway (from the activity log): add its note without moving any pointer."""
+        now = self._clock()
+        return self._commit(lambda db: self._put_note(db, note, now))
+
     def collapse_floor(self, bucket: str) -> CommitOutcome:
         """The first run reached the bottom: the floor collapses into the normal high-water mark."""
         return self._commit(lambda db: db.execute("UPDATE bucket_pointer SET floor_order=NULL, floor_tie=NULL WHERE bucket=?", (bucket,)))

@@ -2,7 +2,7 @@
 # Port of Odysseus routes/document/document_routes.py and the document edit/suggest tools (src/agent_tools/document_tools.py).
 """HTTP routes: /v1/documents (library, versions) and /v1/documents/{id}/ai (AI edits and suggestions, SSE)."""
 from __future__ import annotations
-import json
+import asyncio, json
 from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -54,7 +54,7 @@ def router(ws, docs: DocStore) -> APIRouter:
 
     @r.get("/v1/documents")
     async def library(archived: bool = False, q: str = ""):
-        return {"documents": docs.library(archived=archived, q=q[:200])}
+        return {"documents": await asyncio.to_thread(docs.library, archived=archived, q=q[:200])}   # reads every document file
 
     @r.post("/v1/documents", status_code=201)
     async def create(q: DocIn):

@@ -171,8 +171,8 @@ class VaultIndex:
         current = {rel: (mt, sz) for rel, mt, sz in vault.iter_notes()}
         with self._lock:
             known = {r["rel"]: (r["mtime"], r["size"]) for r in self._db.execute("SELECT rel,mtime,size FROM notes")}
+            removed = [r for r in known if r not in current]       # before `force` clears `known`, or deleted notes would linger
             if force: known = {}
-            removed = [r for r in known if r not in current]
             changed = [r for r, v in current.items() if known.get(r) != v]
             for r in removed: self._drop(r)
             self._db.commit()

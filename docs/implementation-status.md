@@ -153,3 +153,17 @@ Last runs: Python 1,412 passed (the known AddressBook failure deselected), Swift
 | Personas | Removed | Sidebar entry, `PersonasTab.swift`, `/v1/personas*`, the active persona and SOUL.md import are gone; `PersonaStore` stays only for built-in group-chat voices. |
 | Sidebars | Fixed | Classic: one chevron on Work/More (`SidebarFold`), no Voice "soon" badge. Dark: no Browser row under Work. |
 
+## 0.3.0 (2026-12-02)
+
+| Feature | Status | Where / notes |
+|---|---|---|
+| Morning brief | Implemented; tested; run for real once | `routines/morning.py` (calendar, reminders, unread mail incl. Apple Mail, weather, local-model AI summary), emailed to the Mail account's own address. App: `Routines/BriefCard.swift`, `MorningBriefOptions.swift`, `AgendaFeed.swift`. Tests: `test_morning_brief.py`, `MorningBriefTests`. |
+| Ask your Knowledge | Implemented; tested on real notes with qwen3.5:2b | `knowledge/ask.py`, `POST /v1/knowledge/ask`; app `Vault/AskKnowledgeView.swift`. Small models sometimes skip citations. Tests: `test_knowledge_ask.py`, `KnowledgeAskTests`. |
+| Meeting follow-ups | Implemented; tested; not tried with real Reminders | `meetings/followups.py`; app `Meetings/MeetingFollowUpsCard.swift`. Whole-meeting transcripts (voiced stretches only, 120 s call-end grace). |
+| Context bar + Compact | Implemented; tested | `chat/compact.py`, `POST /v1/chat/compact`, `done` carries `context_window`/`context_used`; app `ContextUsageBar.swift`, `JarvisCore/ContextUsage.swift`. Tests: `test_chat_compact.py`, `ContextUsageTests`. |
+| Performance pass | Implemented; profiled with `sample` | Wake-phrase restart loop (83–95% of main-thread samples) fixed in `Studio/HandsFree.swift`; CallDetector scan and Calendar EventKit reads off the main thread; notes `next_due` infinite loop fixed; Documents/Learning/Knowledge build off the event loop. |
+| Connectors page | Implemented; installed on the Mac | `JarvisOS/Connectors/`: MCP + plugins + skills; suggestions from a local app-usage tally (+ Screen Time if readable). OAuth-only servers left out (no MCP OAuth yet). |
+| iPhone chat sync + shared look | Implemented; installed on Mac and iPhone | Bridge `workspace/companion/chatsync.py`; app `PhoneSync.swift`, `JarvisCore/ChatSync.swift`; phone `PhoneSync.swift`, `PhoneLook.swift`, `ChatPhotos.swift`. Tests: `test_companion_sync.py`, `ChatSyncTests`. LAN connection still being finished. |
+| Island (notch) assistant | Implemented; installed | `Floating/IslandView.swift`, `CompanionLook` (Pet / Island / both). |
+| Knowledge activity log | Implemented; tested | `knowledge/activity.py` (JSONL, max 3000, no content; sensitive items masked), `GET /v1/knowledge/activity`, keep-anyway endpoint. |
+

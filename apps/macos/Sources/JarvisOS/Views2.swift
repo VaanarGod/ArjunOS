@@ -15,7 +15,7 @@ struct MemoryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 16) {
                 HStack {
                     Text("Memory").font(.largeTitle.bold())
                     Spacer()

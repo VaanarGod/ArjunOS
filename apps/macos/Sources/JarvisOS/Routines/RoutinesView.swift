@@ -14,12 +14,11 @@ struct RoutinesSection: View {
                     Button(l.paused ? "Resume all" : "Pause all") { Task { await rm.setPaused(!l.paused) } }.buttonStyle(GlassButtonStyle())
                 }
                 Menu {
+                    Button("Morning brief (calendar, reminders, mail, weather)") { rm.editing = .init(id: UUID().uuidString, routineID: nil, draft: .morning()) }
                     Button("Reminder") { rm.editing = .init(id: UUID().uuidString, routineID: nil, draft: RoutineDraft(kind: "reminder")) }
-                    Button("Daily brief") { rm.editing = .init(id: UUID().uuidString, routineID: nil,
-                                                               draft: RoutineDraft(kind: "brief", title: "Daily brief", schedule: RoutineSchedule(type: "daily", at: "07:30"))) }
                 } label: { Label("New", systemImage: "plus") }.menuStyle(.borderlessButton).fixedSize()
             }
-            Text("Reminders show a notification at the time you choose. A daily brief is written by a model on this Mac from your saved memories and knowledge-base notes. Routines never take actions.")
+            Text("Reminders show a notification at the time you choose. The morning brief lists today's calendar, reminders due, unread mail and the weather, and can email it to you. Routines never take actions.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if rm.list?.paused == true { SettingStatus(text: "All routines are paused. They stay paused after a restart until you resume them.", kind: .warning) }
             if !RoutinesModel.canNotify { SettingStatus(text: "This development build can't show macOS notifications; they appear in the list below.", kind: .info) }
@@ -29,14 +28,7 @@ struct RoutinesSection: View {
             ForEach(rm.list?.routines ?? []) { r in RoutineRow(r: r) }
             if !rm.recent.isEmpty {
                 HStack { Text("Recent").font(.headline); Spacer(); Button("Clear") { Task { await rm.clearHistory() } }.buttonStyle(.link) }.padding(.top, 8)
-                ForEach(rm.recent) { n in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack { Text(n.title).font(.subheadline.bold()); Spacer()
-                            Text(Date(timeIntervalSince1970: n.created).formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary) }
-                        if n.kind == "brief" { RichText(key: n.id, markdown: n.body) } else { Text(n.body).font(.callout) }
-                    }
-                    .padding(12).frame(maxWidth: .infinity, alignment: .leading).liquidGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
+                LazyVStack(alignment: .leading, spacing: 12) { ForEach(rm.recent) { n in BriefCard(n: n) } }
             }
         }
         .task { rm.attach(model); await rm.refresh() }
@@ -50,7 +42,8 @@ private struct RoutineRow: View {
     @State private var confirmDelete = false
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: r.kind == "brief" ? "sun.horizon.fill" : "bell.fill").foregroundStyle(r.kind == "brief" ? .orange : Theme.accent).frame(width: 22)
+            Image(systemName: r.kind == "morning" ? "envelope.badge.fill" : r.kind == "brief" ? "sun.horizon.fill" : "bell.fill")
+                .foregroundStyle(r.kind == "reminder" ? Theme.accent : .orange).frame(width: 22)
             VStack(alignment: .leading, spacing: 3) {
                 Text(r.title).font(.body.bold())
                 Text(r.schedule.summary + (r.nextRun.map { " · next " + Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .shortened) } ?? (r.enabled ? "" : " · off")))
@@ -61,6 +54,12 @@ private struct RoutineRow: View {
             Toggle("", isOn: Binding(get: { r.enabled }, set: { v in Task { await model.routines.toggle(r, v) } })).labelsHidden().toggleStyle(.switch)
             Menu {
                 Button("Run now") { Task { await model.routines.runNow(r.id) } }
+                if r.kind == "brief" {      // the old memory-based daily brief: offer the morning brief in its place
+                    Button("Switch to morning brief…") {
+                        var d = RoutineDraft.morning(); d.title = "Morning brief"; d.schedule = r.schedule
+                        model.routines.editing = .init(id: r.id, routineID: r.id, draft: d)
+                    }
+                }
                 Button("Edit…") { model.routines.editing = .init(id: r.id, routineID: r.id, draft: RoutineDraft(r)) }
                 Divider()
                 Button("Delete…", role: .destructive) { confirmDelete = true }
@@ -83,9 +82,9 @@ private struct RoutineEditor: View {
     var body: some View {
         let d = editor.draft
         VStack(alignment: .leading, spacing: 14) {
-            Text(editor.routineID == nil ? (d.kind == "brief" ? "New daily brief" : "New reminder") : "Edit routine").font(.title3.bold())
+            Text(editor.routineID == nil ? (d.kind == "morning" ? "New morning brief" : d.kind == "brief" ? "New daily brief" : "New reminder") : "Edit routine").font(.title3.bold())
             TextField("Title", text: $editor.draft.title).textFieldStyle(.roundedBorder)
-            TextField(d.kind == "brief" ? "Anything to include? (optional)" : "Message (optional)", text: $editor.draft.message, axis: .vertical)
+            TextField(d.kind == "brief" ? "Anything to include? (optional)" : d.kind == "morning" ? "A line at the top (optional)" : "Message (optional)", text: $editor.draft.message, axis: .vertical)
                 .lineLimit(2...5).textFieldStyle(.roundedBorder)
             Picker("Repeat", selection: $editor.draft.schedule.type) {
                 Text("Once").tag("once"); Text("Every day").tag("daily"); Text("Weekdays").tag("weekdays"); Text("On some days").tag("weekly"); Text("Every few minutes or hours").tag("interval")
@@ -116,6 +115,7 @@ private struct RoutineEditor: View {
                 }
                 Text("If less than \(d.minFreeMb / 1000) GB of memory is free, the brief waits and tries again a little later.").font(.caption).foregroundStyle(.secondary)
             }
+            if d.kind == "morning" { MorningBriefOptions(draft: $editor.draft) }
             ForEach(d.problems, id: \.self) { SettingStatus(text: $0, kind: .warning) }
             HStack {
                 Spacer()

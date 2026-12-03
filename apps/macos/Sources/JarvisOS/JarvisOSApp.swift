@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         watchWindows()
         model.floating.start(model: model)         // pet / mini chat / global shortcut; independent of the main window
+        AppUsageTracker.shared.startIfEnabled()     // local app-usage tally for Connectors suggestions (event-driven, no timer)
         Task { await model.bootstrap() }          // once per launch, NOT per window, so closing and reopening never restarts the bridge
     }
 

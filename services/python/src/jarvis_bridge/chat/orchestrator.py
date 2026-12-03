@@ -206,6 +206,7 @@ async def run_chat(stream: Stream, model: str, messages: list, svc: ChatServices
     notes: list[str] = []
     tool_id = 0
     usage = [0, 0]
+    last_round = (0, 0)
     remembering = wants_remember(last_user)
 
     # ---- 1. remember (the model writes the note; user explicitly asked, so it is saved as confirmed) ----
@@ -447,6 +448,7 @@ async def run_chat(stream: Stream, model: str, messages: list, svc: ChatServices
                     await asyncio.sleep(1.0); rnd = _Round(); continue          # one quiet retry for a hiccup
                 yield {"error": e.as_dict()}; return
         usage[0] += rnd.prompt_tokens; usage[1] += rnd.completion_tokens
+        last_round = (rnd.prompt_tokens, rnd.completion_tokens)                  # what the window held on the final round (context bar)
         if session is not None and rnd.tool is None: session.log_output(spoke)
         if rnd.tool is None:
             if intent and not made_file:                                        # asked for a file, but the model answered in chat: save its answer
@@ -600,7 +602,8 @@ async def run_chat(stream: Stream, model: str, messages: list, svc: ChatServices
             continue
         work.append(ChatMessage("assistant", f"<{kind}>…</{kind}>" if kind not in ("tool", "file") else ('<tool name="%s">…</tool>' % arg.get("name") if kind == "tool" else "<file>…</file>")))
         work.append(ChatMessage("user", f"[Tool result]\n{out}\n[End of tool result. Now answer the user's request.]"))
-    yield {"done": True, "prompt_tokens": usage[0] or None, "completion_tokens": usage[1] or None}
+    yield {"done": True, "prompt_tokens": usage[0] or None, "completion_tokens": usage[1] or None,
+           "context_window": context_window, "context_used": (sum(last_round) or None)}
 
 
 _SILENT = {

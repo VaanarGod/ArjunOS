@@ -65,7 +65,9 @@ struct RemoteAccessSettingsPage: View {
                     SettingToggleRow(title: "Show my agents and activity on paired phones",
                                      subtitle: "The phone's dashboard and Agents tab use this.",
                                      isOn: Binding(get: { ra.status?.shareActivity ?? false }, set: { on in Task { await ra.setShare(model, on) } }))
-                    HStack { Spacer(); Button("Open Tailscale settings") { model.openSettings(.tailscale) }.buttonStyle(GlassButtonStyle()) }
+                    SettingRow("Tailscale", subtitle: "Encrypted access from anywhere, not just home Wi-Fi.") {
+                        Button("Open Tailscale settings") { model.openSettings(.tailscale) }.buttonStyle(GlassButtonStyle()).fixedSize()
+                    }
                 }
             }
             if let s = ra.status, s.enabled {
@@ -79,9 +81,11 @@ struct RemoteAccessSettingsPage: View {
                         }
                     }
                     if s.addresses.isEmpty { SettingStatus(text: "This Mac isn't on Wi-Fi or Tailscale right now.", kind: .warning) }
-                    HStack { Spacer(); Button("Show pairing code") { Task { await ra.pair(model) } }.buttonStyle(GlassButtonStyle(prominent: true)).disabled(s.addresses.isEmpty) }
+                    SettingRow("Pairing code", subtitle: "A one-time QR code for the device named above.") {
+                        Button("Show pairing code") { Task { await ra.pair(model) } }.buttonStyle(GlassButtonStyle(prominent: true)).fixedSize().disabled(s.addresses.isEmpty)
+                    }
                     if let p = ra.pairing {
-                        HStack(alignment: .top, spacing: 16) {
+                        SettingBlock { HStack(alignment: .top, spacing: 16) {
                             if let img = RemoteAccessModel.qr(p.url) { Image(nsImage: img).interpolation(.none).resizable().frame(width: 180, height: 180).background(.white).clipShape(RoundedRectangle(cornerRadius: 8)) }
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Pairing code for \(p.device.name)").font(.headline)
@@ -89,7 +93,7 @@ struct RemoteAccessSettingsPage: View {
                                 Text("Shown once. Anyone with this code can chat with your models until you remove the device below.").font(.caption).foregroundStyle(.secondary)
                                 Button("Done") { ra.pairing = nil }.buttonStyle(GlassButtonStyle())
                             }
-                        }
+                        } }
                     }
                 }
                 SettingsGroup("Paired devices") {

@@ -178,6 +178,8 @@ public struct ChatEvent: Codable, Sendable, Equatable {
     public var done: Bool?
     public var promptTokens: Int?
     public var completionTokens: Int?
+    public var contextWindow: Int?          // on "done": the window this reply was given (nil = unknown)
+    public var contextUsed: Int?            // on "done": tokens the final round held (prompt + answer)
     public var error: APIErrorPayload?
     public var tool: ToolEvent?
     public var memorySaved: MemorySaved?

@@ -10,47 +10,100 @@ enum UIDesign: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .classic: "Liquid Glass over a softly moving background. The original look."
-        case .dark: "Flat graphite with a grouped sidebar, an inspector, a ⌘K palette and a status strip."
+        case .dark: "True black with a grouped sidebar, an inspector, a ⌘K palette and a status strip."
         }
     }
 }
 
-/// Colours of the Dark (Desk × Control room) design. Taken from docs/design/ui-directions.html, section "mix".
+/// The hue mixed into the Dark design's true black. Chosen in Settings → Appearance → Black tint.
+/// `.black` is pure neutral black; the others add a faint hue to the black and to every lifted surface.
+enum DarkTint: String, CaseIterable, Identifiable {
+    case black, midnight, ember, forest, plum
+    var id: String { rawValue }
+    static let storageKey = "darkTint"
+    var title: String {
+        switch self {
+        case .black: "Pure black"
+        case .midnight: "Midnight"
+        case .ember: "Ember"
+        case .forest: "Forest"
+        case .plum: "Plum"
+        }
+    }
+    /// Added to each channel of the neutral blacks and greys (0–255 scale).
+    var offset: (r: Int, g: Int, b: Int) {
+        switch self {
+        case .black: (0, 0, 0)
+        case .midnight: (0, 4, 14)
+        case .ember: (11, 6, 1)
+        case .forest: (0, 9, 5)
+        case .plum: (9, 2, 13)
+        }
+    }
+    static var stored: DarkTint { DarkTint(rawValue: UserDefaults.standard.string(forKey: storageKey) ?? "") ?? .black }
+}
+
+private struct DarkTintKey: EnvironmentKey { static let defaultValue = DarkTint.black }
+extension EnvironmentValues {
+    /// The current black tint. Views that draw Dark surfaces read it so they redraw when it changes.
+    var darkTint: DarkTint {
+        get { self[DarkTintKey.self] }
+        set { self[DarkTintKey.self] = newValue }
+    }
+}
+
+/// Colours of the Dark design: true black, with surfaces lifted a step at a time. Neutral tokens take the chosen tint.
 enum DarkPalette {
+    /// The tint in use. Loaded once; Settings → Appearance updates it before writing the stored value.
+    static var tint: DarkTint = DarkTint.stored
+
     static func hex(_ v: UInt32) -> Color {
         Color(red: Double((v >> 16) & 0xff) / 255, green: Double((v >> 8) & 0xff) / 255, blue: Double(v & 0xff) / 255)
     }
-    static let window = hex(0x16171a)
-    static let sidebar = hex(0x1c1d21)
-    static let sidebarBorder = hex(0x2a2b30)
-    static let hairline = hex(0x24252a)
-    static let text = hex(0xe8e8ea)
-    static let muted = hex(0x7d8088)
-    static let item = hex(0xc9cacf)
-    static let itemOn = hex(0x2a2c33)
-    static let field = hex(0x26272c)
-    static let fieldText = hex(0x8d8f96)
-    static let kbd = hex(0x33353b)
+    private static func channels(_ v: UInt32, _ t: DarkTint) -> (Double, Double, Double) {
+        let o = t.offset
+        func c(_ x: UInt32, _ d: Int) -> Double { Double(min(255, Int(x & 0xff) + d)) / 255 }
+        return (c(v >> 16, o.r), c(v >> 8, o.g), c(v, o.b))
+    }
+    /// A neutral black or grey with the current tint mixed in.
+    static func n(_ v: UInt32, _ t: DarkTint = tint) -> Color {
+        let (r, g, b) = channels(v, t)
+        return Color(red: r, green: g, blue: b)
+    }
+    static var window: Color { n(0x000000) }
+    static var sidebar: Color { n(0x000000) }
+    static var sidebarBorder: Color { n(0x1c1c1f) }
+    static var hairline: Color { n(0x1c1c1f) }
+    static let text = hex(0xececee)
+    static let muted = hex(0x75777e)
+    static let item = hex(0xc4c5ca)
+    static var itemOn: Color { n(0x17181b) }
+    static var field: Color { n(0x111113) }
+    static let fieldText = hex(0x85878e)
+    static var kbd: Color { n(0x232428) }
     static let kbdText = hex(0xb4b6bc)
-    static let border = hex(0x33353b)
+    static var border: Color { n(0x26272b) }
     static let pillText = hex(0xa5a7ad)
     static let codeText = hex(0xd6d7db)
-    static let youText = hex(0x9fa2a9)
-    static let answer = hex(0xe2e3e6)
-    static let surface = hex(0x1f2025)
-    static let accent = hex(0x3b8cff)
+    static let youText = hex(0x9a9da4)
+    static let answer = hex(0xe6e7ea)
+    static var surface: Color { n(0x0b0b0c) }
+    static let accent = hex(0x4c95ff)
     static let accentSoft = hex(0x5b9bff)
     static let waiting = hex(0xff7a59)
     static let waitingText = hex(0xffa58a)
     static let ok = hex(0x3ecf6e)
-    static let idle = hex(0x4a4c53)
-    static let approvalBorder = hex(0x4a3028)
-    static let approvalFill = hex(0x221a17)
+    static var idle: Color { n(0x3e4046) }
+    static let approvalBorder = hex(0x3d2219)
+    static let approvalFill = hex(0x160e0b)
     static let approvalTitle = hex(0xffc2ae)
-    static let approvalCode = hex(0x2e2320)
+    static let approvalCode = hex(0x22180f)
     static let approvalCodeText = hex(0xf1d6cc)
-    static let button = hex(0x2f3137)
-    static let nsWindow = NSColor(red: 0x16 / 255.0, green: 0x17 / 255.0, blue: 0x1a / 255.0, alpha: 1)
+    static var button: Color { n(0x1c1d20) }
+    static var nsWindow: NSColor {
+        let (r, g, b) = channels(0x000000, tint)
+        return NSColor(red: r, green: g, blue: b, alpha: 1)
+    }
 
     /// The dot colour for an activity status string from the bridge.
     static func dot(forActivity status: String?) -> Color {
@@ -88,8 +141,10 @@ struct DesignAwareGlass<S: InsettableShape>: ViewModifier {
     let tint: Color?
     let interactive: Bool
     @Environment(\.flatDesign) private var flat
+    @Environment(\.darkTint) private var darkTint     // read so surfaces redraw when the tint changes
     func body(content: Content) -> some View {
         if flat {
+            let _ = darkTint
             content
                 .background(shape.fill(DarkPalette.surface))
                 .background(shape.fill((tint ?? .clear).opacity(tint == nil ? 0 : 0.5)))
@@ -107,5 +162,7 @@ struct DarkWindowTint: NSViewRepresentable {
         DispatchQueue.main.async { v.window?.backgroundColor = DarkPalette.nsWindow }
         return v
     }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { nsView.window?.backgroundColor = DarkPalette.nsWindow }
+    }
 }

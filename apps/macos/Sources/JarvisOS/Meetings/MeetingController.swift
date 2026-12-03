@@ -17,6 +17,9 @@ final class MeetingController {
 
     static let watchKey = "meetingWatch"          // Work → Meetings → "Notice calls" (off until switched on)
     static let modelKey = "meetingModel"          // "endpoint|model" for the notes; "" = the chat's model when it is local
+    /// How long the call app must be off the mic before the recording ends. Browser calls (Meet) release the mic while you're muted,
+    /// so a short grace cut long meetings off at the first long mute. The silent tail is skipped when transcribing.
+    static let callEndGrace: TimeInterval = 120
 
     private(set) var phase: Phase = .idle
     private(set) var othersCaptured = true
@@ -54,8 +57,8 @@ final class MeetingController {
         switch phase {
         case .recording(let a, _, _) where a != "Meeting":       // a manual recording ("Meeting") only ends with Stop
             if apps.contains(a) { callGoneAt = nil }
-            else if let gone = callGoneAt { if now.timeIntervalSince(gone) >= 4 { Task { await stop() } } }
-            else { callGoneAt = now }                             // grace for a mute that briefly drops the mic
+            else if let gone = callGoneAt { if now.timeIntervalSince(gone) >= Self.callEndGrace { Task { await stop() } } }
+            else { callGoneAt = now }                             // grace: muting in Meet/Teams can let go of the mic for a while
         case .asking(let a):
             if !apps.contains(a) { dismiss() }
         case .idle, .saved, .failed:

@@ -405,3 +405,11 @@ async def test_api_memory_sync_roundtrip(tmp_path, vault_dir):
         rep = (await c.post("/v1/obsidian/memories/sync")).json(); assert rep["memory_updated"] == 1
         assert "almond milk" in (await c.get("/v1/memory/search", params={"q": "almond milk"})).json()[0]["memory"]["content"]
         assert (await c.delete(f"/v1/memory/{mid}")).status_code == 200 and mem_files(vault_dir) == []
+
+
+def test_forced_refresh_drops_deleted_notes(vault_dir):   # round 24: `force` used to clear the known set before computing removals
+    i = VaultIndex(); i.refresh(Vault(vault_dir))
+    assert i.resolve("Suppliers.md") == "Suppliers.md"
+    (vault_dir / "Suppliers.md").unlink()
+    i.refresh(Vault(vault_dir), force=True)
+    assert i.resolve("Suppliers.md") is None and all(h.rel != "Suppliers.md" for h in i.search("suppliers"))

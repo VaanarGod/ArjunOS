@@ -15,9 +15,10 @@ struct RootView: View {
     }
 
     @AppStorage(UIDesign.storageKey) private var design = UIDesign.classic.rawValue     // Settings → Appearance
+    @AppStorage(DarkTint.storageKey) private var tint = DarkTint.black.rawValue           // Settings → Appearance → Black tint
 
     var body: some View {
-        Group { if UIDesign(rawValue: design) == .dark { DarkRootView() } else { classicBody } }
+        Group { if UIDesign(rawValue: design) == .dark { DarkRootView().id(tint).environment(\.darkTint, DarkTint(rawValue: tint) ?? .black) } else { classicBody } }
             .task { HandsFree.shared.attach(model) }                       // wake phrase: resumes only if you switched it on
     }
 
@@ -35,10 +36,10 @@ struct RootView: View {
                         if let e = model.lastError { ErrorStrip(text: e) }
                         detail
                             .id(model.selection)
-                            .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                            .transition(.opacity)              // no scale: scaling a whole glass page re-renders it offscreen every frame
                     }
                     .frame(minWidth: minChat, maxWidth: .infinity)
-                    .animation(.smooth(duration: 0.28), value: model.selection)
+                    .animation(.easeOut(duration: 0.16), value: model.selection)
                     if browser.isOpen {
                         SplitHandle(totalWidth: geo.size.width)
                         BrowserPane()
@@ -98,7 +99,7 @@ struct SectionContent: View {
         case .cookbook: WorkspaceToolScreen(section) { CookbookTab() }
         case .meetings: WorkspaceToolScreen(section) { MeetingsTab() }
         case .models: ModelsView()
-        case .tools: McpView()
+        case .tools: ConnectorsScreen()
         case .memory: MemoryView()
         case .voice: VoiceView()
         case .tasks: TasksView()

@@ -226,9 +226,11 @@ struct LCG {
 /// The faint 0/1 field at the top of the empty state. Decorative only; static when Reduce Motion is on.
 struct BinaryField: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var activeState
     var body: some View {
         if reduceMotion { field(tick: 0) }
-        else { TimelineView(.periodic(from: .now, by: 0.7)) { ctx in field(tick: Int(ctx.date.timeIntervalSinceReferenceDate / 0.7)) } }
+        // Paused while this app is not frontmost: each tick redraws a few hundred glyphs.
+        else { TimelineView(.animation(minimumInterval: 0.7, paused: activeState == .inactive)) { ctx in field(tick: Int(ctx.date.timeIntervalSinceReferenceDate / 0.7)) } }
     }
     private func field(tick: Int) -> some View {
         Canvas { context, size in
@@ -264,6 +266,9 @@ struct AssistantOrb: View {
     var thinking = false
     @State private var breathe = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var activeState
+    /// Breathe only while this app is frontmost: the endless animation re-composites the glass every frame.
+    private var live: Bool { !reduceMotion && activeState != .inactive }
 
     var body: some View {
         ZStack {
@@ -279,12 +284,13 @@ struct AssistantOrb: View {
         .liquidGlass(in: Circle(), tint: Theme.accent.opacity(0.35))
         .scaleEffect(reduceMotion ? 1 : (breathe ? 1.04 : 0.97))
         .animation(breatheAnimation, value: breathe)
-        .onAppear { breathe = true }
+        .onAppear { breathe = live }
+        .onChange(of: live) { _, on in breathe = on }
         .accessibilityHidden(true)
     }
 
     private var breatheAnimation: Animation? {
-        reduceMotion ? nil : Animation.easeInOut(duration: 2.8).repeatForever(autoreverses: true)
+        live ? Animation.easeInOut(duration: 2.8).repeatForever(autoreverses: true) : (reduceMotion ? nil : .easeInOut(duration: 0.6))
     }
 
     @ViewBuilder private var ring: some View {

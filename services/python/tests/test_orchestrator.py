@@ -41,7 +41,7 @@ def prompt_text(call): return "\n".join(m.content for m in call)
 # ---------------- plain chat ----------------
 async def test_plain_chat_streams_and_reports_summed_usage(tmp_path):
     svc, hits = make(tmp_path); ev = await collect(Script(["Hel", "lo"]), svc, "hi there")
-    assert text_of(ev) == "Hello" and ev[-1] == {"done": True, "prompt_tokens": 10, "completion_tokens": 2} and not hits
+    assert text_of(ev) == "Hello" and ev[-1] == {"done": True, "prompt_tokens": 10, "completion_tokens": 2, "context_window": None, "context_used": 12} and not hits
 
 async def test_provider_error_becomes_error_event_not_exception(tmp_path):
     svc, _ = make(tmp_path); ev = await collect(Script(ProviderError(ErrorKind.NOT_FOUND, "no such model")), svc, "hi")

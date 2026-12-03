@@ -20,6 +20,8 @@
   },
   {
     "completion_tokens": 4,
+    "context_used": 11,
+    "context_window": 8192,
     "done": true,
     "prompt_tokens": 7
   }

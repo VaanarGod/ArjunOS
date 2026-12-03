@@ -148,6 +148,8 @@ async def build() -> dict:
             out["meetings"] = {"meetings": [mscrub(x) for x in (await c.get("/v1/meetings")).json()["meetings"]]}
             out["meeting"] = mscrub((await c.get(f"/v1/meetings/{mt['id']}")).json())
             out["meeting_started"] = mscrub({**mt, "audio_dir": "STATE/meetings/a1b2c3d4e5f6", "files": {k: f"STATE/meetings/a1b2c3d4e5f6/{k}.wav" for k in ("you", "others")}})
+            r = await c.post(f"/v1/meetings/{mt['id']}/followups/saved", json={"items": [{"id": "a1", "title": "Send the notes", "due": "2025-12-02"}]})
+            assert r.status_code == 200, r.text; out["meeting_followups"] = {**r.json(), "id": "a1b2c3d4e5f6"}
             await c.delete(f"/v1/meetings/{mt['id']}")
             dl = json.dumps((await c.get("/v1/downloads")).json())
             out["downloads"] = json.loads(dl.replace(str(Path(td).resolve()), "STATE").replace(td, "STATE"))

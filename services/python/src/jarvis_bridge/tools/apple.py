@@ -469,7 +469,12 @@ async def osascript(script: str, args: list, timeout: float = 45.0) -> str:
                                                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try: out, err = await asyncio.wait_for(proc.communicate(script.encode()), timeout)
     except asyncio.TimeoutError:
-        proc.kill(); raise AppleError("-1712")
+        raise AppleError("-1712")
+    finally:
+        if proc.returncode is None:                     # timed out or cancelled: kill and reap, so no osascript is left behind
+            try: proc.kill()
+            except ProcessLookupError: pass
+            await proc.wait()
     if proc.returncode: raise AppleError(err.decode(errors="replace").strip())
     return out.decode(errors="replace").rstrip("\n")
 

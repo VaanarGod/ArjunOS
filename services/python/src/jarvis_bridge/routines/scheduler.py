@@ -55,6 +55,7 @@ class RoutineScheduler:
         self._task: asyncio.Task | None = None
         self._running: set = set()
         self.agent_runner = None             # async (routine) -> text: a specialist agent does the work (kind "agent")
+        self.morning_writer = None           # async (routine) -> text: the morning brief (kind "morning", routines/morning.py)
         self.deliver = None                  # async (routine, title, body): also send the result elsewhere (WhatsApp)
         self.last_tick: float | None = None
 
@@ -73,13 +74,13 @@ class RoutineScheduler:
                 n = self.store.notify(r, r.title, r.message, "reminder")
                 await self._deliver(r, r.title, r.message)
                 return {"outcome": "notified", "notification": n}
-            if scheduled:
+            if scheduled and r.kind != "morning":                         # the morning brief uses no model, so it is never held back
                 try: sm = await asyncio.to_thread(self._read_system)
                 except Exception: sm = None
                 if sm is not None:
                     if r.ac_only and sm.on_battery is True: return {"outcome": "on_battery"}
                     if sm.available < r.min_free_mb * MB: return {"outcome": "low_memory"}
-            writer = self.agent_runner if r.kind == "agent" else self._writer
+            writer = self.agent_runner if r.kind == "agent" else self.morning_writer if r.kind == "morning" else self._writer
             if writer is None: return {"outcome": "no_model"}
             try: text = await writer(r)
             except Exception as e: return {"outcome": "no_model" if "model" in str(e).lower() else "error", "error": str(e)[:300]}

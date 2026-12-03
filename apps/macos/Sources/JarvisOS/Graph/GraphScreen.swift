@@ -356,7 +356,7 @@ private struct KGReaderPanel: View {
     }
 }
 
-private struct KGNoteBody: View {
+struct KGNoteBody: View {                       // also used by Ask your Knowledge (Vault/AskKnowledgeView.swift)
     let blocks: [KGBlock]
 
     var body: some View {

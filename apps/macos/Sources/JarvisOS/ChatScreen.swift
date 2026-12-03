@@ -52,7 +52,7 @@ struct ChatScreen: View {
 
     private func send() {
         let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !model.isStreaming, !model.isReadingFiles else { return }
+        guard model.canSend(t) else { return }                       // a picture alone may be sent: it gets a default question
         draft = ""
         model.send(t)
     }
@@ -254,10 +254,15 @@ struct Composer: View {
                 Divider().frame(height: 18)
                 ComputerMenu()
                 Divider().frame(height: 18)
-                Label("Ask before acting", systemImage: "hand.raised").font(.callout).foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {                       // never wrap one word per line: drop to the icon when space is tight
+                    Label("Ask before acting", systemImage: "hand.raised").lineLimit(1).fixedSize()
+                    Image(systemName: "hand.raised")
+                }
+                .font(.callout).foregroundStyle(.secondary)
                     .help("Every consequential action needs your approval. Approvals appear under Tasks.")
                 if model.current.temporary { Label("Temporary", systemImage: "eye.slash").font(.caption).foregroundStyle(.orange) }
                 Spacer()
+                if !model.current.messages.isEmpty { ContextUsageBar() }
                 PushToTalkButton(draft: $draft)
                 sendButton
             }
@@ -281,7 +286,7 @@ struct Composer: View {
                 .buttonStyle(GlassCircleButtonStyle(tint: Color.red.opacity(0.7)))
                 .keyboardShortcut(".", modifiers: .command).help("Stop (⌘.)")
         } else {
-            let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isReadingFiles
+            let empty = !model.canSend(draft.trimmingCharacters(in: .whitespacesAndNewlines))
             Button(action: onSend) { Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).foregroundStyle(.white).contentTransition(.symbolEffect(.replace)) }
                 .buttonStyle(GlassCircleButtonStyle(tint: empty ? nil : Theme.accent.opacity(0.8)))
                 .disabled(empty).help("Send (Return)")

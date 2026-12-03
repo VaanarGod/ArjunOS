@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """HTTP routes: /v1/learning (automatic memory + skills switches) and /v1/skills (the skill library)."""
 from __future__ import annotations
+import asyncio
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from .service import Learning
@@ -29,13 +30,13 @@ def router(learning: Learning) -> APIRouter:
     r = APIRouter()
 
     @r.get("/v1/learning")
-    async def status(): return {**learning.config, "last": learning.last, "skills": len(learning.skills.load_all())}
+    async def status(): return {**learning.config, "last": learning.last, "skills": len(await asyncio.to_thread(learning.skills.load_all))}
 
     @r.put("/v1/learning")
     async def configure(q: LearningReq): return learning.configure(**q.model_dump())
 
     @r.get("/v1/skills")
-    async def skills(): return {"skills": learning.skills.load_all()}
+    async def skills(): return {"skills": await asyncio.to_thread(learning.skills.load_all)}
 
     @r.post("/v1/skills")
     async def add(q: SkillNew):

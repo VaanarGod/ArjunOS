@@ -14,6 +14,7 @@ struct MiniChatView: View {
     @State private var capturing = false
     @State private var captureError: String?
     @AppStorage(UIDesign.storageKey) private var design = UIDesign.classic.rawValue          // Settings → Appearance; updates live
+    @AppStorage(DarkTint.storageKey) private var tint = DarkTint.black.rawValue           // Settings → Appearance → Black tint
 
     private var petMode: Bool { controller.settings.displayMode.showsPet }
 
@@ -21,7 +22,7 @@ struct MiniChatView: View {
         let dark = UIDesign(rawValue: design) == .dark
         ZStack {
             if dark {
-                DarkPalette.window                                                                   // same flat graphite as the main window
+                DarkPalette.window                                                                   // same true black as the main window
             } else {
                 VisualEffectBackground()
                 RadialGradient(colors: [Theme.accent.opacity(0.18), .clear], center: .topTrailing, startRadius: 0, endRadius: 360).allowsHitTesting(false)
@@ -38,6 +39,7 @@ struct MiniChatView: View {
         .foregroundStyle(dark ? DarkPalette.text : Color.primary)
         .tint(dark ? DarkPalette.accent : Theme.accent)
         .environment(\.flatDesign, dark)
+        .environment(\.darkTint, DarkTint(rawValue: tint) ?? .black)
         .environment(\.openURL, OpenURLAction { url in model.openLink(url); return .handled })
         .preferredColorScheme(.dark)
         .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
@@ -63,10 +65,20 @@ struct MiniChatView: View {
             }
             headerButton("square.and.pencil", help: "New chat") { model.newConversation() }
             headerButton("macwindow", help: "Open in \(model.assistantName)") { controller.openMainWindow(section: .chat) }
-            headerButton(petMode ? "chevron.down" : "xmark", help: petMode ? "Collapse to the pet (Esc)" : "Hide the chat (Esc, or \(controller.settings.hotKey.display))") { controller.setChatOpen(false) }
+            headerButton("xmark", help: "Close the chat (Esc, or \(controller.settings.hotKey.display))") { controller.setChatOpen(false) }
         }
-        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
+        .padding(.horizontal, 14).padding(.top, controller.chatJoinedToIsland ? 12 + FloatingLayout.islandOverlap : 12).padding(.bottom, 10)
+        .contentShape(Rectangle())
+        .contextMenu { chatWindowMenu }
         .animation(Theme.smooth, value: model.menuState)
+    }
+
+    /// Right-click on the chat's header or background: keep it open when you click away, or close it.
+    @ViewBuilder private var chatWindowMenu: some View {
+        let popover = controller.settings.displayMode == .petOnly          // only Pet Only closes the chat when you click away
+        Toggle("Keep Open", isOn: Binding(get: { !popover || controller.chatPinned }, set: { controller.chatPinned = $0 }))
+            .disabled(!popover)
+        Button("Close") { controller.setChatOpen(false) }
     }
 
     private func headerButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
@@ -160,7 +172,7 @@ struct MiniChatView: View {
         .overlay { ThinkingGlow(active: model.isStreaming, cornerRadius: 20) }
     }
 
-    /// Eye button: when on, each message you send from here includes a capture of the window behind ArjunOS.
+    /// Eye button: when on, each message you send from here includes a capture of the screen, without ArjunOS's own windows.
     private var screenToggle: some View {
         let on = controller.settings.shareScreen
         return Button { controller.setShareScreen(!on); captureError = nil } label: {
@@ -173,7 +185,7 @@ struct MiniChatView: View {
             .background((on ? Theme.accent.opacity(0.18) : Color.white.opacity(0.05)), in: Capsule())
         }
         .buttonStyle(.plain)
-        .help(on ? "Each message includes the window behind \(model.assistantName). Click to turn off." : "Click to let \(model.assistantName) see the window behind it when you send a message.")
+        .help(on ? "Each message includes a picture of your screen, without \(model.assistantName)'s own windows. Click to turn off." : "Click to let \(model.assistantName) see your screen when you send a message.")
     }
 
     @ViewBuilder private var sendButton: some View {
@@ -181,7 +193,7 @@ struct MiniChatView: View {
             Button { model.stopStreaming() } label: { Image(systemName: "stop.fill").foregroundStyle(.white) }
                 .buttonStyle(GlassCircleButtonStyle(tint: Color.red.opacity(0.7), size: 28)).help("Stop (⌘.)")
         } else {
-            let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isReadingFiles || capturing
+            let empty = !model.canSend(draft.trimmingCharacters(in: .whitespacesAndNewlines)) || capturing
             Button(action: send) { Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.white) }
                 .buttonStyle(GlassCircleButtonStyle(tint: empty ? nil : Theme.accent.opacity(0.8), size: 28)).disabled(empty).help("Send (Return)")
         }
@@ -189,16 +201,17 @@ struct MiniChatView: View {
 
     private func send() {
         let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !model.isStreaming, !model.isReadingFiles, !capturing else { return }
+        guard model.canSend(t), !capturing else { return }
         captureError = nil
         guard controller.settings.shareScreen else { draft = ""; model.send(t); return }
         capturing = true
         Task { @MainActor in
             defer { capturing = false }
             do {
-                let shot = try await ScreenCapture.captureWindowBehindUs()
+                let shot = try await ScreenCapture.captureScreenWithoutUs(on: NSApp.keyWindow?.screen ?? NSScreen.main)
+                let seen = await ScanReader.imageOCR(Data(base64Encoded: shot.jpegBase64) ?? Data())   // for a model that can't see pictures
                 draft = ""
-                model.send(t, extraAttachments: [Attachment(name: shot.name, kind: "image", bytes: shot.bytes, imageBase64: shot.jpegBase64)])
+                model.send(t, extraAttachments: [Attachment(name: shot.name, kind: "image", bytes: shot.bytes, text: seen.isEmpty ? nil : seen, imageBase64: shot.jpegBase64)])
             } catch {
                 captureError = error.localizedDescription          // keep the typed text so nothing is lost; the user can retry or turn the screen off
             }

@@ -157,7 +157,7 @@ struct ConversationsView: View {
             .navigationDestination(for: UUID.self) { id in
                 ChatView().onAppear { if model.current.id != id, let c = model.conversations.first(where: { $0.id == id }) { model.open(c) } }
             }
-            .refreshable { await model.connect() }
+            .refreshable { await model.connect() }          // reconnects and syncs chats with the Mac
             .onChange(of: openChat, initial: true) { _, id in if let id { path = [id]; openChat = nil } }
         }
     }
@@ -170,6 +170,7 @@ struct ConversationsView: View {
 struct PhoneSettings: View {
     @Environment(PhoneModel.self) private var model
     @State private var showVoice = false
+    @State private var showLook = false
     @State private var showHelp = false
     @State private var confirmUnpair = false
     var body: some View {
@@ -178,7 +179,8 @@ struct PhoneSettings: View {
                 Section("Mac") {
                     HStack { StatusDot(kind: model.link.dot); Text(model.link.title) }
                     LabeledContent("Mac", value: model.status?.mac ?? "–")
-                    LabeledContent("Address", value: model.pairing.map { "\($0.host):\($0.port)" } ?? "–")
+                    LabeledContent("Address", value: model.pairing.map { "\(model.activeHost ?? $0.host):\($0.port)" } ?? "–")
+                    if model.link.isOnline { LabeledContent("Connected over", value: model.pairedOverTailscale ? "Tailscale" : "Home Wi-Fi") }
                     LabeledContent("This iPhone", value: model.macName ?? "not connected")
                     if let v = model.status?.version { LabeledContent("ArjunOS on the Mac", value: v) }
                     Button("Check connection") { Task { await model.connect() } }
@@ -188,6 +190,13 @@ struct PhoneSettings: View {
                     Button("Voice settings") { showVoice = true }
                 } header: { Text("Voice") }
                 Section {
+                    Button("Appearance") { showLook = true }
+                } header: { Text("Look") } footer: { Text("Classic or true black with a tint; follows the Mac unless you turn that off.") }
+                Section {
+                    LabeledContent("Chats", value: model.lastChatSync.map { "Synced \($0.formatted(.relative(presentation: .named)))" } ?? "Not synced yet")
+                    Button("Sync chats now") { Task { await model.syncChats() } }.disabled(!model.link.isOnline)
+                } header: { Text("Chat history") } footer: { Text("Chats are shared with the Mac both ways; the newest version of a chat wins. Deleting a chat removes it on both (the Mac keeps a copy in its trash folder).") }
+                Section {
                     LabeledContent("Agents and activity", value: model.status?.shareActivity == true ? "Shared" : "Not shared")
                 } header: { Text("From the Mac") } footer: {
                     Text("To see your agents, running crews and reminders here, turn on Show my agents and activity on paired phones in the Mac's Settings → Remote access.")
@@ -195,11 +204,12 @@ struct PhoneSettings: View {
                 if let e = model.error { Section { Text(e).foregroundStyle(PhoneTheme.bad) } }
                 Section {
                     Button("Unpair this iPhone", role: .destructive) { confirmUnpair = true }
-                } footer: { Text("Your chats stay on this iPhone.") }
+                } footer: { Text("Your chats stay on this iPhone, and those already on the Mac stay there.") }
             }
             .scrollContentBackground(.hidden).background(PhoneTheme.window.ignoresSafeArea())
             .navigationTitle("Settings")
             .sheet(isPresented: $showVoice) { VoiceSettingsView() }
+            .sheet(isPresented: $showLook) { AppearanceSettingsView() }
             .sheet(isPresented: $showHelp) { TailscaleHelpView() }
             .confirmationDialog("Unpair this iPhone?", isPresented: $confirmUnpair, titleVisibility: .visible) {
                 Button("Unpair", role: .destructive) { model.unpair() }
@@ -236,6 +246,7 @@ struct ChatView: View {
                 .onChange(of: model.current.messages.last?.content) { _, _ in if let id = model.current.messages.last?.id { proxy.scrollTo(id, anchor: .bottom) } }
             }
             if let e = model.error { Text(e).font(.footnote).foregroundStyle(PhoneTheme.bad).padding(.horizontal) }
+            if !model.pendingPhotos.isEmpty { PendingPhotoStrip().background(PhoneTheme.surface.opacity(0.9)) }
             composer
             if let e = voice.error { Text(e).font(.footnote).foregroundStyle(PhoneTheme.warn).padding(.bottom, 6) }
         }
@@ -264,6 +275,7 @@ struct ChatView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            ChatPhotoButton()
             Button { Task { await voice.toggle { text in draft = draft.isEmpty ? text : draft + " " + text } } } label: {
                 Image(systemName: voice.recording ? "stop.circle.fill" : "mic.circle").font(.title2).foregroundStyle(voice.recording ? PhoneTheme.bad : PhoneTheme.muted)
                     .symbolEffect(.pulse, isActive: voice.recording)
@@ -284,7 +296,7 @@ struct ChatView: View {
         .background(PhoneTheme.surface.opacity(0.9))
         .overlay(alignment: .top) { Rectangle().fill(PhoneTheme.hairline).frame(height: 1) }
     }
-    private var canSend: Bool { !draft.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var canSend: Bool { !draft.trimmingCharacters(in: .whitespaces).isEmpty || !model.pendingPhotos.isEmpty }
 }
 
 /// One message, styled like the Mac's chat: your words in a tinted bubble on the right, answers full-width on the left.

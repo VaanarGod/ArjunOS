@@ -24,7 +24,10 @@ final class RoutinesModel {
 
     func refresh() async {
         guard let c = app?.bridge else { return }
-        do { list = try await c.routines(); recent = try await c.routineNotifications(limit: 20); error = nil }
+        do {      // assign only what changed, so the page doesn't redraw every card on each poll
+            let l = try await c.routines(), r = try await c.routineNotifications(limit: 20)
+            if l != list { list = l }; if r != recent { recent = r }; if error != nil { error = nil }
+        }
         catch { self.error = error.localizedDescription }
     }
 
@@ -33,6 +36,7 @@ final class RoutinesModel {
         do {
             if let id = e.routineID { _ = try await c.updateRoutine(id, e.draft) } else { _ = try await c.createRoutine(e.draft) }
             editing = nil; await refresh()
+            if e.draft.kind == "morning" { morningCheck = (.distantPast, false); agendaPushed = .distantPast; await pushAgendaIfNeeded() }
             await requestPermissionIfNeeded()
         } catch { self.error = error.localizedDescription }
     }
@@ -42,6 +46,9 @@ final class RoutinesModel {
         do { _ = try await app?.bridge?.updateRoutine(r.id, d); await refresh() } catch { self.error = error.localizedDescription }
     }
     func runNow(_ id: String) async {
+        if list?.routines.first(where: { $0.id == id })?.kind == "morning", let c = app?.bridge {   // fresh calendar and reminders first
+            try? await c.putAgenda(await AgendaFeed.today()); agendaPushed = Date()
+        }
         do { _ = try await app?.bridge?.runRoutine(id); await deliverPending(); await refresh() } catch { self.error = error.localizedDescription }
     }
     func setPaused(_ on: Bool) async { _ = try? await app?.bridge?.setRoutinesPaused(on); await refresh() }
@@ -60,9 +67,26 @@ final class RoutinesModel {
         notifierTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.deliverPending()
+                await self?.pushAgendaIfNeeded()
                 try? await Task.sleep(for: .seconds((self?.app?.windowIdle ?? false) ? 45 : 20))   // calmer while nobody is looking
             }
         }
+    }
+
+    // MARK: morning brief: today's calendar and reminders from the Calendar screen's EventKit store
+
+    @ObservationIgnored private var agendaPushed: Date = .distantPast
+    @ObservationIgnored private var morningCheck: (at: Date, wanted: Bool) = (.distantPast, false)
+
+    /// Every 15 minutes, and only while an enabled morning brief exists, hands the bridge today's agenda (local reads, no prompts).
+    func pushAgendaIfNeeded() async {
+        guard let c = app?.bridge, Date().timeIntervalSince(agendaPushed) >= 15 * 60 else { return }
+        if Date().timeIntervalSince(morningCheck.at) >= 15 * 60 {
+            let l = (try? await c.routines()) ?? list
+            morningCheck = (Date(), l?.routines.contains { $0.kind == "morning" && $0.enabled } ?? false)
+        }
+        guard morningCheck.wanted else { return }
+        do { try await c.putAgenda(await AgendaFeed.today()); agendaPushed = Date() } catch {}
     }
 
     func deliverPending() async {
@@ -78,6 +102,6 @@ final class RoutinesModel {
             }
             try? await c.markNotificationDelivered(n.id)
         }
-        recent = (try? await c.routineNotifications(limit: 20)) ?? recent
+        if let r = try? await c.routineNotifications(limit: 20), r != recent { recent = r }
     }
 }

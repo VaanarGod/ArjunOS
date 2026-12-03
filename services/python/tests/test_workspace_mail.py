@@ -128,3 +128,19 @@ def test_summary_reply_and_confirmed_send(tmp_path):
     (tmp_path / "s").mkdir()
     c2, _, _ = client(tmp_path / "s", "<<<SUMMARY>>>\n- Asks about Friday lunch\n<<<END>>>")
     assert c2.post("/v1/mail/messages/2/summary", json={"model": "local|m"}).json()["summary"] == "- Asks about Friday lunch"
+
+
+def test_busy_hosted_model_is_retried_then_explained(tmp_path, monkeypatch):
+    from jarvis_bridge.inference.base import ErrorKind, ProviderError
+    monkeypatch.setattr(mroutes, "BUSY_RETRIES", (0.0, 0.0))
+    c, prov, _ = client(tmp_path, "<<<SUMMARY>>>\n- Lunch on Friday\n<<<END>>>")
+    real, fails = prov.chat_stream, {"n": 2}
+    def flaky(model, msgs, **kw):
+        if fails["n"]:
+            fails["n"] -= 1; raise ProviderError(ErrorKind.HTTP, "HTTP 503", status=503)
+        return real(model, msgs, **kw)
+    prov.chat_stream = flaky
+    assert c.post("/v1/mail/messages/2/summary", json={"model": "local|m"}).json()["summary"] == "- Lunch on Friday"   # third try works
+    fails["n"] = 5
+    r = c.post("/v1/mail/messages/2/summary", json={"model": "local|m"})
+    assert r.status_code == 502 and "busy right now" in r.json()["detail"]                    # not a bare HTTP 500

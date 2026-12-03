@@ -43,6 +43,7 @@ class RunOptions:
     limits: ChatLimits = field(default_factory=ChatLimits)
     ocr: Callable | None = None              # async (pages) -> text: reads a scanned PDF's page pictures with a local vision model (None = skip scans)
     describe: Callable | None = None         # async (prompt, image_b64) -> text: the knowledge model looking at photos (None = Apple's labels only)
+    on_item: Callable | None = None          # (candidate, verdict, reason, title) -> None: one call per saved item, for the activity log (see activity.py)
 
 
 @dataclass
@@ -164,7 +165,7 @@ async def run(connectors: list, store: CycleStore, generate: Generate, opts: Run
                             if opts.retry_delay: await asyncio.sleep(opts.retry_delay)
                             if cancelled(): res.cancelled = True; break
                     if out is None: finished = False; break
-                    pending = (out.verdict, out.reason, out.title or "")
+                    pending = (out.verdict, out.reason, out.title or "", out.understood or out.summary or "")
                     if out.verdict == Verdict.SURVIVOR:
                         m = cand.metadata
                         draft = NoteDraft(cand.id, bucket.key, cand.kind, m.get("folder", ""), m.get("path") or m.get("chatGuid") or cand.id, out.title or "Untitled",
@@ -177,10 +178,14 @@ async def run(connectors: list, store: CycleStore, generate: Generate, opts: Run
                 if outcome == CommitOutcome.DISK_FULL: res.disk_full = True; finished = False; break    # this item's mark was not saved: first up next time
                 if outcome == CommitOutcome.FAILED: p.failed += 1; finished = False; break
                 p.done += 1
+                if opts.on_item is not None:
+                    try: opts.on_item(cand, pending[0].value if pending else "unreadable", pending[1].value if pending else "unreadable", pending[2] if pending else "",
+                                      understood=pending[3] if pending else "", bucket=bucket.key)
+                    except Exception: pass                              # the log never stops a run
                 ps = p.sources.setdefault(conn.kind, {"done": 0, "kept": 0}); ps["done"] += 1
                 if pending and pending[0] == Verdict.SURVIVOR: ps["kept"] += 1
                 if pending:                                             # verdict totals only ever count items whose result was saved, so they agree with `done`
-                    verdict, reason, title = pending
+                    verdict, reason, title, _ = pending
                     p.last_title, p.last_verdict = title, verdict.value
                     if verdict == Verdict.SURVIVOR: p.survivors += 1
                     elif verdict == Verdict.SENSITIVE: p.sensitive += 1

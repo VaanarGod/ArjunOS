@@ -7,13 +7,16 @@ import json, os
 from pathlib import Path
 from .pairing import TokenStore, lan_ip_candidates, pairing_payload, pairing_url, is_tailscale
 from .server import create_companion_app, _QuietServer
+from .chatsync import ChatSync, clean_appearance
 
 DEFAULT_PORT = 8766
 
 
 class Companion:
-    def __init__(self, ws, state_dir: Path, *, server_factory=_QuietServer, addresses=lan_ip_candidates):
+    def __init__(self, ws, state_dir: Path, *, server_factory=_QuietServer, addresses=lan_ip_candidates, conversations_dir: Path | None = None):
         self.ws = ws
+        # the Mac app's chats live next to the bridge's state folder (Application Support/JarvisOS/conversations)
+        self.chats = ChatSync(conversations_dir or Path(state_dir).parent / "conversations", Path(state_dir) / "companion_trash")
         self.path = Path(state_dir) / "companion.json"
         self.tokens = TokenStore(Path(state_dir) / "companion_tokens.json")
         self._factory, self._addresses = server_factory, addresses
@@ -81,5 +84,17 @@ class Companion:
         ok = self.tokens.revoke(tid)
         if ok: self.ws.audit(decision="remote_device_removed", target=tid)
         return ok
+
+    # ---- appearance shared by the Mac app and paired phones (design + black tint); newest change wins ----
+    @property
+    def appearance(self) -> dict | None: return self.cfg.get("appearance")
+
+    def set_appearance(self, d: dict) -> dict | None:
+        a = clean_appearance(d)
+        if a is None: return None
+        cur = self.appearance
+        if cur and float(cur.get("updated") or 0) > a["updated"]: return cur          # an older change arriving late never wins
+        self.cfg["appearance"] = a; self._save()
+        return a
 
     async def close(self): await self._stop()

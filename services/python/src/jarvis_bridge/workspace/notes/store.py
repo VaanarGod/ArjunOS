@@ -4,7 +4,7 @@
 # and a JSON file instead of SQLAlchemy. Due dates become ArjunOS reminders (the shared routines scheduler).
 """Keep-style notes whose checklists are markdown task lines (`- [ ] milk`)."""
 from __future__ import annotations
-import json, os, re, threading, time, uuid
+import calendar, json, os, re, threading, time, uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from .markdown import (apply_items_to_content, append_task_line, derive_note_type, find_task_index, normalize_note_color,
@@ -42,9 +42,8 @@ def next_due(due: str, repeat: str, now: datetime | None = None) -> str:
         elif repeat == "weekly": d += timedelta(weeks=1)
         elif repeat in ("monthly", "yearly"):
             y, m = (d.year + 1, d.month) if repeat == "yearly" else (d.year + (d.month // 12), d.month % 12 + 1)
-            for day in range(anchor, 27, -1):
-                try: d = d.replace(year=y, month=m, day=day); break
-                except ValueError: continue
+            # Clamp to the month's length (an anchor of 1-27 used to leave d unchanged and loop forever).
+            d = d.replace(year=y, month=m, day=min(anchor, calendar.monthrange(y, m)[1]))
         else: break
     return d.strftime(fmt)
 
@@ -191,7 +190,10 @@ class NoteStore:
         with self._lock:
             changed = False
             for n in self._notes.values():
-                if n.get("repeat") in ("monthly", "yearly") and n.get("due_date") and next_due(n["due_date"], n["repeat"]) != n["due_date"]:
+                if n.get("archived") or n.get("repeat") not in ("monthly", "yearly") or not n.get("due_date"): continue
+                nd = next_due(n["due_date"], n["repeat"])
+                if nd != n["due_date"]:
+                    n["due_date"] = nd          # move it on even without a reminder store, so the file isn't rewritten on every list
                     self._sync_reminder(n); changed = True
             if changed: self._save()
 

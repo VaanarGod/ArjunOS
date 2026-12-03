@@ -77,6 +77,7 @@ extension FloatingAssistantController {
             item.state = m == settings.displayMode ? .on : .off; sub.addItem(item)
         }
         modes.submenu = sub; menu.addItem(modes)
+        addLookMenu(to: menu, at: menu.items.count)
         menu.addItem(.separator())
         add("Open \(AppName.current)") { [weak self] in self?.openMainWindow(section: .chat) }
         add("Floating Assistant Settings…") { [weak self] in self?.openMainWindow(settings: .floating) }
@@ -224,7 +225,8 @@ private struct BuddyFace: View {
     let reduceMotion: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: reduceMotion)) { ctx in
+        // 15 fps only while the eyes drift (thinking); otherwise 8 fps still catches every 0.15 s blink.
+        TimelineView(.animation(minimumInterval: mood == .thinking ? 1.0 / 15.0 : 1.0 / 8.0, paused: reduceMotion)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             let blink = !reduceMotion && t.truncatingRemainder(dividingBy: 4.6) > 4.45
             let look = (mood == .thinking && !reduceMotion) ? CGFloat(sin(t * 2.4)) * size * 0.05 : 0

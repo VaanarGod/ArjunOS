@@ -347,7 +347,7 @@ private struct BuiltForYouTab: View {
 
 // MARK: - Marketplace
 
-private struct MarketplaceTab: View {
+struct MarketplaceTab: View {
     @Environment(AppModel.self) private var model
     @State private var settings: MarketSettings?
     @State private var catalog: MarketCatalog?
@@ -582,7 +582,7 @@ private struct ImportTab: View {
         Task {
             do {
                 let r = try await model.bridge?.importApply(source, ids: Array(chosen))
-                info = "Imported \(r?.items.count ?? 0) item(s)." + ((r?.errors.isEmpty ?? true) ? "" : " \(r!.errors.count) failed.") + " Approve imported MCP servers in MCP Servers; switch on skills in Learning."
+                info = "Imported \(r?.items.count ?? 0) item(s)." + ((r?.errors.isEmpty ?? true) ? "" : " \(r!.errors.count) failed.") + " Approve imported MCP servers in Connectors; switch on skills in Learning."
                 preview = nil; await load()
             } catch { self.error = error.localizedDescription }
         }

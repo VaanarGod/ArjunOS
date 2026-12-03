@@ -18,6 +18,12 @@ class PairIn(BaseModel):
     host: Optional[str] = Field(default=None, max_length=253)
 
 
+class AppearanceIn(BaseModel):
+    design: str = Field(max_length=20)
+    tint: str = Field(max_length=20)
+    updated: float
+
+
 def router(companion) -> APIRouter:
     r = APIRouter()
 
@@ -32,6 +38,15 @@ def router(companion) -> APIRouter:
         if not companion.enabled: raise HTTPException(409, "Turn on remote access first.")
         try: return companion.pair(p.name, p.host)
         except ValueError as e: raise HTTPException(409, str(e))
+
+    @r.get("/v1/companion/appearance")
+    async def appearance(): return {"appearance": companion.appearance}
+
+    @r.put("/v1/companion/appearance")
+    async def set_appearance(a: AppearanceIn):
+        out = companion.set_appearance({**a.model_dump(), "source": "mac"})
+        if out is None: raise HTTPException(422, "Unknown design or tint.")
+        return {"appearance": out}
 
     @r.delete("/v1/companion/devices/{tid}")
     async def revoke(tid: str):

@@ -16,7 +16,13 @@ struct FloatingSettingsPage: View {
                         SettingOption(value: m, title: m == .default ? "\(m.title) (default)" : m.title, subtitle: m.summary)
                     }, selection: Binding(get: { c.settings.displayMode }, set: { c.setMode($0) }), minWidth: 190, menuWidth: 360)
                 }
-                SettingToggleRow(title: "Show the pet", isOn: Binding(get: { c.petVisible }, set: { c.setPetHidden(!$0) }))
+                SettingRow("Pet or island") {
+                    DropdownPicker(options: CompanionLook.allCases.map { l in
+                        SettingOption(value: l, title: l == .default ? "\(l.title) (default)" : l.title, subtitle: l.summary)
+                    }, selection: Binding(get: { c.settings.companion }, set: { c.setCompanion($0) }), minWidth: 190, menuWidth: 360)
+                }
+                .disabled(!s.displayMode.showsPet)
+                SettingToggleRow(title: s.companion == .pet ? "Show the pet" : s.companion == .island ? "Show the island" : "Show the pet and island", isOn: Binding(get: { c.petVisible }, set: { c.setPetHidden(!$0) }))
                     .disabled(!s.displayMode.showsPet)
                 SettingToggleRow(title: "Show the mini chat", isOn: Binding(get: { c.chatOpen }, set: { c.setChatOpen($0) }))
             }
@@ -31,13 +37,13 @@ struct FloatingSettingsPage: View {
                 if let e = c.hotKeyError { SettingBlock { SettingStatus(text: e, kind: .warning) } }
             }
 
-            SettingsGroup("Screen", footer: "When on, each message you send from the mini chat includes a picture of the window directly behind ArjunOS (only that window, never ArjunOS itself). It goes to your local vision model and stays on this Mac. You can also switch it with the eye button in the chat.") {
-                SettingToggleRow(title: "Let the mini chat see the window behind it",
+            SettingsGroup("Screen", footer: "When on, each message you send from the mini chat includes a picture of the whole screen the chat is on, with ArjunOS's own pet, island and windows left out. It goes to your local vision model and stays on this Mac. You can also switch it with the eye button in the chat.") {
+                SettingToggleRow(title: "Let the mini chat see the screen",
                                  isOn: Binding(get: { c.settings.shareScreen }, set: { c.setShareScreen($0) }))
             }
 
             if s.displayMode.showsPet {
-                SettingsGroup("Pet") {
+                SettingsGroup("Pet", footer: s.companion == .island ? "The island uses this pet and colour. It stays at the top centre of the screen, so size and position are for the desktop pet only." : nil) {
                     SettingBlock { PetPicker(controller: c) }
                     if c.pets.sprite(for: c.settings.petID) == nil {            // the built-in looks only matter when no Codex pet is chosen
                         SettingRow("Classic look") {
@@ -55,18 +61,20 @@ struct FloatingSettingsPage: View {
                             }
                         }
                     }
+                    SettingRow("Opacity when idle") {
+                        Slider(value: Binding(get: { c.settings.petIdleOpacity }, set: { c.setIdleOpacity($0) }), in: FloatingSettings.idleOpacityRange).frame(width: 220)
+                    }
+                    if s.companion.showsDesktopPet {
                     SettingRow("Size") {
                         HStack(spacing: 8) {
                             Slider(value: Binding(get: { c.settings.petSize }, set: { c.setSize($0) }), in: FloatingSettings.petSizeRange).frame(width: 180)
                             Text("\(Int(c.settings.petSize)) pt").font(.caption).foregroundStyle(.secondary).monospacedDigit().frame(width: 48, alignment: .trailing)
                         }
                     }
-                    SettingRow("Opacity when idle") {
-                        Slider(value: Binding(get: { c.settings.petIdleOpacity }, set: { c.setIdleOpacity($0) }), in: FloatingSettings.idleOpacityRange).frame(width: 220)
-                    }
                     SettingBlock { PetPositionPicker(controller: c) }
                     SettingToggleRow(title: "Snap to the screen edge when I let go",
                                      isOn: Binding(get: { c.settings.snapToEdges }, set: { c.setSnap($0) }))
+                    }
                 }
             }
 

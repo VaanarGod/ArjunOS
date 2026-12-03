@@ -96,7 +96,7 @@ struct LearningSettingsPage: View {
 }
 
 /// View and edit one SKILL.md (frontmatter + When to Use / Procedure / Pitfalls / Verification).
-private struct SkillEditorSheet: View {
+struct SkillEditorSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let skill: SkillRecord
@@ -137,7 +137,7 @@ private struct SkillEditorSheet: View {
     }
 }
 
-private struct NewSkillSheet: View {
+struct NewSkillSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let learning: LearningModel

@@ -32,6 +32,27 @@ public enum FloatingDisplayMode: String, Codable, CaseIterable, Identifiable, Se
     public var showsPet: Bool { self != .chatOnly }
 }
 
+// MARK: - Pet or island
+
+/// Where the assistant lives on screen: the desktop pet, a Dynamic-Island-style bar around the notch, or both.
+public enum CompanionLook: String, Codable, CaseIterable, Identifiable, Sendable {
+    case pet, island, both
+    public var id: String { rawValue }
+    public static let `default`: CompanionLook = .pet
+    public var title: String {
+        switch self { case .pet: "Pet"; case .island: "Island"; case .both: "Pet and Island" }
+    }
+    public var summary: String {
+        switch self {
+        case .pet: "A pet you can drag anywhere on the desktop."
+        case .island: "A bar at the top centre of the screen, around the notch, like the iPhone's Dynamic Island."
+        case .both: "The pet on the desktop and the island at the top. The mini chat opens beside the pet."
+        }
+    }
+    public var showsDesktopPet: Bool { self != .island }
+    public var showsIsland: Bool { self != .pet }
+}
+
 // MARK: - Pet appearance
 
 public enum PetStyle: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -143,6 +164,7 @@ public struct HotKeyCombo: Codable, Equatable, Sendable {
 public struct FloatingSettings: Codable, Equatable, Sendable {
     public var displayMode: FloatingDisplayMode = .default
     public var petHidden = false                         // the pet can be hidden on its own; the chat is unaffected
+    public var companion: CompanionLook = .default       // pet, island or both (petHidden hides whichever is used)
     public var petStyle: PetStyle = .orb
     public var petID: String?                            // a Codex pet (folder id) to use instead of the built-in looks; nil = built-in
     public var petColor: PetColor = .blue
@@ -165,7 +187,7 @@ public struct FloatingSettings: Codable, Equatable, Sendable {
 
     // Every field is optional on disk, so adding a field later never wipes the user's saved choices.
     private enum CodingKeys: String, CodingKey {
-        case displayMode, petHidden, petStyle, petID, petColor, petSize, petIdleOpacity, snapToEdges, petAnchor, hotKey
+        case displayMode, petHidden, companion, petStyle, petID, petColor, petSize, petIdleOpacity, snapToEdges, petAnchor, hotKey
         case chatWidth, chatHeight, chatOrigin, chatWasOpen, shareScreen
     }
     public init(from decoder: Decoder) throws {
@@ -173,6 +195,7 @@ public struct FloatingSettings: Codable, Equatable, Sendable {
         let d = FloatingSettings()
         displayMode = (try? c.decodeIfPresent(FloatingDisplayMode.self, forKey: .displayMode)) ?? d.displayMode
         petHidden = (try? c.decodeIfPresent(Bool.self, forKey: .petHidden)) ?? d.petHidden
+        companion = (try? c.decodeIfPresent(CompanionLook.self, forKey: .companion)) ?? d.companion
         petStyle = (try? c.decodeIfPresent(PetStyle.self, forKey: .petStyle)) ?? d.petStyle
         petColor = (try? c.decodeIfPresent(PetColor.self, forKey: .petColor)) ?? d.petColor
         petID = try? c.decodeIfPresent(String.self, forKey: .petID)
@@ -249,6 +272,22 @@ public enum FloatingPolicy {
 
     /// The chat sits beside the pet only while the pet is on screen.
     public static func chatAttachesToPet(mode: FloatingDisplayMode, petHidden: Bool) -> Bool { petVisible(mode: mode, petHidden: petHidden) }
+
+    /// The draggable desktop pet is shown (the look includes it, and the pet is not hidden).
+    public static func desktopPetVisible(mode: FloatingDisplayMode, petHidden: Bool, look: CompanionLook) -> Bool {
+        petVisible(mode: mode, petHidden: petHidden) && look.showsDesktopPet
+    }
+    /// The notch island is shown.
+    public static func islandVisible(mode: FloatingDisplayMode, petHidden: Bool, look: CompanionLook) -> Bool {
+        petVisible(mode: mode, petHidden: petHidden) && look.showsIsland
+    }
+    /// What the chat hangs from: the pet if it is on screen, else the island, else nothing (it keeps its own spot).
+    public enum ChatAnchor: Equatable, Sendable { case pet, island, free }
+    public static func chatAnchor(mode: FloatingDisplayMode, petHidden: Bool, look: CompanionLook) -> ChatAnchor {
+        if desktopPetVisible(mode: mode, petHidden: petHidden, look: look) { return .pet }
+        if islandVisible(mode: mode, petHidden: petHidden, look: look) { return .island }
+        return .free
+    }
 }
 
 // MARK: - Geometry
@@ -310,6 +349,25 @@ public enum FloatingLayout {
         let petInLowerHalf = pet.midY < visible.midY
         let y = petInLowerHalf ? pet.minY : pet.maxY - size.height
         return clamp(CGRect(origin: CGPoint(x: x, y: y), size: size), to: visible)
+    }
+
+    /// How far the chat's top tucks under the island, so the two read as one shape (the island hides the chat's top corners).
+    public static let islandOverlap: CGFloat = 14
+
+    /// Where the chat opens under the island: centred on it and joined to it (its top tucked `islandOverlap` under the island).
+    public static func chatFrame(belowIsland island: CGRect, chatSize: CGSize, visible: CGRect) -> CGRect {
+        let top = island.minY + islandOverlap
+        var bounds = visible
+        if top > bounds.maxY { bounds.size.height += top - bounds.maxY }          // may reach up under the menu bar, behind the island
+        let size = CGSize(width: min(chatSize.width, bounds.width), height: min(chatSize.height, bounds.height))
+        return clamp(CGRect(origin: CGPoint(x: island.midX - size.width / 2, y: top - size.height), size: size), to: bounds)
+    }
+
+    /// The island's window: centred on the top edge of `screen`. `notchWidth` is 0 on screens without a notch.
+    public static func islandFrame(screen: CGRect, notchWidth: CGFloat, barHeight: CGFloat, wing: CGFloat, extra: CGFloat) -> CGRect {
+        let width = max(notchWidth, 120) + wing * 2
+        let height = max(barHeight, 24) + extra
+        return CGRect(x: screen.midX - width / 2, y: screen.maxY - height, width: width, height: height)
     }
 
     /// Where a chat with no pet opens the first time: right side of the screen, a little above the middle.

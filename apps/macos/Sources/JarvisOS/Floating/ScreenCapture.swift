@@ -45,6 +45,22 @@ enum ScreenCapture {
         return nil
     }
 
+    /// Captures the whole screen the chat is on, with every ArjunOS window (pet, island, mini chat, main window) left out,
+    /// so the picture shows exactly what you see minus ArjunOS itself.
+    static func captureScreenWithoutUs(on screen: NSScreen?, maxDimension: CGFloat = 1568) async throws -> Shot {
+        let content: SCShareableContent
+        do { content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) }
+        catch { throw Failure.blocked }
+        let wanted = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? CGMainDisplayID()
+        guard let display = content.displays.first(where: { $0.displayID == wanted }) ?? content.displays.first else { throw Failure.failed("no display found") }
+        let me = ProcessInfo.processInfo.processIdentifier
+        let mine = content.applications.filter { $0.processID == me }
+        let filter = SCContentFilter(display: display, excludingApplications: mine, exceptingWindows: [])
+        let info = windowBehindUs()                                    // only used to name the picture
+        let label = info.map { $0.title.isEmpty ? $0.app : "\($0.app) – \(String($0.title.prefix(40)))" } ?? "Desktop"
+        return try await encode(filter: filter, maxDimension: maxDimension, name: "Screen · \(label)", app: info?.app ?? "Desktop")
+    }
+
     static func captureWindowBehindUs(maxDimension: CGFloat = 1568) async throws -> Shot {
         guard let info = windowBehindUs() else { throw Failure.noWindow }
         let content: SCShareableContent
@@ -53,6 +69,11 @@ enum ScreenCapture {
         guard let window = content.windows.first(where: { $0.windowID == info.id }) else { throw Failure.noWindow }
 
         let filter = SCContentFilter(desktopIndependentWindow: window)
+        let title = info.title.isEmpty ? "" : " – \(String(info.title.prefix(40)))"
+        return try await encode(filter: filter, maxDimension: maxDimension, name: "Screen · \(info.app)\(title)", app: info.app)
+    }
+
+    private static func encode(filter: SCContentFilter, maxDimension: CGFloat, name: String, app: String) async throws -> Shot {
         let rect = filter.contentRect, scale = CGFloat(filter.pointPixelScale)
         let natural = CGSize(width: max(rect.width * scale, 1), height: max(rect.height * scale, 1))
         let shrink = min(1, maxDimension / max(natural.width, natural.height))              // vision models gain nothing from more pixels
@@ -68,7 +89,6 @@ enum ScreenCapture {
         CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { throw Failure.failed("could not encode the image") }
 
-        let title = info.title.isEmpty ? "" : " – \(String(info.title.prefix(40)))"
-        return Shot(name: "Screen · \(info.app)\(title)", jpegBase64: (out as Data).base64EncodedString(), bytes: out.length, appName: info.app)
+        return Shot(name: name, jpegBase64: (out as Data).base64EncodedString(), bytes: out.length, appName: app)
     }
 }

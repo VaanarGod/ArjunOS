@@ -108,6 +108,7 @@ struct MeetingsTab: View {
                         if m.status == "failed" { Button("Try again") { Task { await mc.retry(m.id); await load(m.id) } }.buttonStyle(GlassButtonStyle(prominent: true)) }
                     }
                     if let s = m.summary, !s.isEmpty { RichText(key: "meeting-\(m.id)-\(s.count)", markdown: s) }
+                    if m.status == "done", let s = m.summary, !s.isEmpty { MeetingFollowUpsCard(meetingID: m.id, meetingTitle: m.title, notesKey: s.hashValue) }
                     if let t = m.transcript, !t.isEmpty {
                         DisclosureGroup("Transcript (\(t.count) lines)", isExpanded: $showTranscript) {
                             LazyVStack(alignment: .leading, spacing: 6) {

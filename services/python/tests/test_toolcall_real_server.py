@@ -87,7 +87,7 @@ async def test_current_weather_in_cary_is_answered_from_the_real_servers_real_re
         assert "21.4°C" in says(ev) and ev[-1].get("done")                                              # the answer contains a value only the tool result held
         paths = [r["path"] for r in stub.requests]
         assert paths == ["/v1/search", "/v1/forecast"]                                                 # the server really made exactly the two upstream calls the model's calls required
-        assert stub.requests[0]["query"]["name"] == "Cary, North Carolina"
+        assert stub.requests[0]["query"]["name"] == "Cary"          # the lookup only knows bare names; the state picks among the results
         assert stub.requests[1]["query"]["latitude"] == "35.79154" and stub.requests[1]["query"]["longitude"] == "-78.78112" and stub.requests[1]["query"]["current"].startswith("temperature_2m")
         rows = m.trace.entries(limit=2000)
         ex = [r for r in rows if r["kind"] == "executed"]

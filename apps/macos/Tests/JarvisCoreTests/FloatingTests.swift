@@ -160,3 +160,30 @@ final class FloatingTests: XCTestCase {
         XCTAssertTrue(screen.contains(FloatingLayout.defaultChatFrame(chatSize: CGSize(width: 380, height: 540), visible: screen)))
     }
 }
+
+final class IslandTests: XCTestCase {
+    func testLookDecodesOldSettingsAsPet() throws {
+        let s = try JSONDecoder().decode(FloatingSettings.self, from: Data(#"{"petSize": 80}"#.utf8))
+        XCTAssertEqual(s.companion, .pet)
+        var island = FloatingSettings(); island.companion = .both
+        XCTAssertEqual(try JSONDecoder().decode(FloatingSettings.self, from: JSONEncoder().encode(island)).companion, .both)
+    }
+    func testVisibilityAndChatAnchor() {
+        XCTAssertTrue(FloatingPolicy.islandVisible(mode: .petOnly, petHidden: false, look: .island))
+        XCTAssertFalse(FloatingPolicy.desktopPetVisible(mode: .petOnly, petHidden: false, look: .island))
+        XCTAssertFalse(FloatingPolicy.islandVisible(mode: .chatOnly, petHidden: false, look: .both))
+        XCTAssertFalse(FloatingPolicy.islandVisible(mode: .petWithChat, petHidden: true, look: .island))
+        XCTAssertEqual(FloatingPolicy.chatAnchor(mode: .petWithChat, petHidden: false, look: .both), .pet)
+        XCTAssertEqual(FloatingPolicy.chatAnchor(mode: .petWithChat, petHidden: false, look: .island), .island)
+        XCTAssertEqual(FloatingPolicy.chatAnchor(mode: .chatOnly, petHidden: false, look: .island), .free)
+    }
+    func testIslandFrameCentredOnTopAndChatBelow() {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let f = FloatingLayout.islandFrame(screen: screen, notchWidth: 200, barHeight: 32, wing: 44, extra: 0)
+        XCTAssertEqual(f.midX, screen.midX); XCTAssertEqual(f.maxY, screen.maxY); XCTAssertEqual(f.width, 288)
+        let visible = CGRect(x: 0, y: 0, width: 1512, height: 950)
+        let chat = FloatingLayout.chatFrame(belowIsland: f, chatSize: CGSize(width: 380, height: 540), visible: visible)
+        XCTAssertEqual(chat.midX, f.midX); XCTAssertEqual(chat.maxY, f.minY + FloatingLayout.islandOverlap)       // joined: tucked under the island
+        XCTAssertGreaterThanOrEqual(chat.minY, visible.minY)
+    }
+}

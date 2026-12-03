@@ -35,8 +35,7 @@ struct DarkRootView: View {
                 .overlay(alignment: .trailing) { Rectangle().fill(DarkPalette.sidebarBorder).frame(width: 1) }
             VStack(spacing: 0) {
                 GeometryReader { geo in
-                    let showInspector = ui.inspectorOpen && model.selection == .chat
-                        && geo.size.width - (browser.isOpen || model.doc.isOpen ? browserWidth(geo.size.width) : 0) >= minMain + Self.inspectorWidth
+                    let showInspector = false          // the right-hand inspector was removed at the owner's request (2026-12-03); DarkInspector stays in code
                     HStack(spacing: 0) {
                         VStack(spacing: 0) {
                             if case .failed(let msg) = model.bridgeState { BridgeFailureBanner(message: msg).padding(.top, 12) }
@@ -106,7 +105,6 @@ struct DarkRootView: View {
     private var shortcuts: some View {
         ZStack {
             Button("Go to or ask") { ui.paletteOpen.toggle() }.keyboardShortcut("k", modifiers: .command)
-            Button("Toggle Inspector") { ui.inspectorOpen.toggle() }.keyboardShortcut("i", modifiers: [.command, .option])
         }
         .opacity(0).frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
     }

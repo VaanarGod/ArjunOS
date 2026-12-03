@@ -30,6 +30,12 @@ final class HandsFree {
     @ObservationIgnored private var restartTimer: Task<Void, Never>?
     @ObservationIgnored private var command = ""
     @ObservationIgnored private var followUpDeadline: Date?
+    /// Which `listen` call is current. Cancelling a recognition task makes it report an error later; without this check that
+    /// stale error restarted listening, which cancelled the new task, and so on: an endless restart loop that kept the main
+    /// thread busy starting the audio engine (measured: ~95% of main-thread samples, app-wide lag).
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var startedAt = Date.distantPast
+    @ObservationIgnored private var quickFailures = 0
 
     func attach(_ app: AppModel) { self.app = app; if enabled && phase == .off { Task { await start() } } }
 
@@ -55,7 +61,7 @@ final class HandsFree {
     }
 
     private func teardown() {
-        silenceTimer?.cancel(); restartTimer?.cancel()
+        silenceTimer?.cancel(); restartTimer?.cancel(); generation &+= 1     // late callbacks from the old task are ignored
         task?.cancel(); task = nil
         request?.endAudio(); request = nil
         if engine.isRunning { engine.stop() }
@@ -74,11 +80,14 @@ final class HandsFree {
         input.installTap(onBus: 0, bufferSize: 2048, format: input.outputFormat(forBus: 0)) { [weak req] buf, _ in req?.append(buf) }
         do { engine.prepare(); try engine.start() } catch { phase = .failed("The microphone couldn't start: \(error.localizedDescription)"); return }
         let matcher = WakePhraseMatcher(phrase)
+        generation &+= 1
+        let gen = generation
+        startedAt = Date()
         task = rec.recognitionTask(with: req) { [weak self] result, error in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.generation == gen else { return }          // a cancelled, older task: ignore it
                 if let result { self.handle(result.bestTranscription.formattedString, matcher: matcher) }
-                if error != nil, self.enabled, self.phase == .listening { self.listen(.listening) }     // recognition ends now and then: start again
+                if error != nil, self.enabled, self.phase == .listening { self.restartAfterError() }   // recognition ends now and then: start again
             }
         }
         restartTimer = Task { [weak self] in                                     // on-device tasks are limited to about a minute
@@ -86,6 +95,17 @@ final class HandsFree {
             if !Task.isCancelled, let self, self.enabled, self.phase == .listening { self.listen(.listening) }
         }
         if p == .command { armSilence(seconds: followUpDeadline == nil ? 4 : 8) }
+    }
+
+    /// Start listening again, backing off when recognition keeps failing right after it starts (1, 2, 4 … 30 s).
+    private func restartAfterError() {
+        quickFailures = Date().timeIntervalSince(startedAt) < 5 ? quickFailures + 1 : 0
+        let delay = quickFailures == 0 ? 0 : min(30, pow(2, Double(quickFailures - 1)))
+        restartTimer?.cancel()
+        restartTimer = Task { [weak self] in
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            if !Task.isCancelled, let self, self.enabled, self.phase == .listening { self.listen(.listening) }
+        }
     }
 
     private func handle(_ text: String, matcher: WakePhraseMatcher) {

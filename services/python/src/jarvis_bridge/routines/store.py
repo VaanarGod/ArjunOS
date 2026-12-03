@@ -3,8 +3,8 @@ from __future__ import annotations
 import json, re, sqlite3, threading, time, uuid
 from dataclasses import dataclass, asdict, field
 
-KINDS = ("reminder", "brief", "agent")
-DELIVERY = ("whatsapp",)
+KINDS = ("reminder", "brief", "agent", "morning")   # morning: calendar, reminders, mail and weather (routines/morning.py)
+DELIVERY = ("whatsapp", "email")                   # email: only to the Mail account's own address
 SCHEDULES = ("once", "daily", "weekdays", "weekly", "interval")
 MAX_ROUTINES = 100
 MAX_NOTIFICATIONS = 500
@@ -53,7 +53,13 @@ class Routine:
     min_free_mb: int = 2000             # brief: skip when less memory than this is free
     model: str = ""                     # brief: "endpoint|model" (local only); "" = automatic
     agent_id: str = ""                  # agent: the specialist agent that does the work ("" = the assistant itself)
-    deliver: list = field(default_factory=list)   # where the result also goes besides a notification: "whatsapp"
+    deliver: list = field(default_factory=list)   # where the result also goes besides a notification: "whatsapp", "email"
+    place: str = ""                     # morning: the town or city for the weather
+    sections: list = field(default_factory=list)  # morning: which of calendar, reminders, mail, weather ([] = all)
+    mail_focus: list | None = None      # morning: senders or words shown first (None = the defaults: the New York Times)
+    mail_skip: list | None = None       # morning: senders or words left out (None = the defaults: LinkedIn, ...)
+    apple_mail: bool = False            # morning: also unread mail from Apple Mail's accounts (school Exchange accounts)
+    ai_summary: bool = True             # morning: a local model sums up the kept mail (loaded for it, unloaded right after)
     created: float = 0.0
     last_run: float | None = None
     last_outcome: str = ""
@@ -77,6 +83,12 @@ class Routine:
         self.agent_id = str(self.agent_id or "").strip()[:40]
         if self.kind == "agent" and not self.message: raise RoutineError("tell the agent what to do")
         self.deliver = [d for d in (self.deliver or []) if d in DELIVERY]
+        self.place = str(self.place or "").strip()[:120]
+        self.sections = [x for x in (self.sections or []) if x in ("calendar", "reminders", "mail", "weather")]
+        self.apple_mail, self.ai_summary = bool(self.apple_mail), bool(self.ai_summary)
+        for k in ("mail_focus", "mail_skip"):
+            v = getattr(self, k)
+            if v is not None: setattr(self, k, [str(t).strip()[:80] for t in v if str(t).strip()][:40])
         return self
 
     def as_dict(self) -> dict:

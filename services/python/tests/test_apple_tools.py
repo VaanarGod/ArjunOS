@@ -168,3 +168,17 @@ async def test_switched_off_means_plain_chat(tmp_path):
     mac = Mac(); m = Model("Sure.")
     ev = await chat(m, svc_with(tmp_path, mac, apple_apps_enabled=False), "Add dentist to my calendar on Friday at 3pm")
     assert said(ev) == "Sure." and not mac.calls and "<calendar>" not in m.calls[0][0][0].content
+
+
+def test_osascript_timeout_kills_and_reaps_the_process(monkeypatch):   # round 24
+    import asyncio
+    from jarvis_bridge.tools import apple
+    procs = []
+    real = asyncio.create_subprocess_exec
+    async def slow(*a, **k):
+        p = await real("/bin/sleep", "30", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        procs.append(p); return p
+    monkeypatch.setattr(apple.asyncio, "create_subprocess_exec", slow)
+    with pytest.raises(apple.AppleError):
+        asyncio.run(apple.osascript("delay 30", [], timeout=0.2))
+    assert procs and procs[0].returncode is not None      # killed and reaped

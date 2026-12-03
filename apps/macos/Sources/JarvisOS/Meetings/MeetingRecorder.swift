@@ -14,6 +14,12 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     private var others: WavWriter?
     private(set) var othersAvailable = false
     var onStreamError: (@Sendable (String) -> Void)?
+    // A meeting can last hours: keep the Mac from idle-sleeping or napping the app, follow mic changes (AirPods in or out)
+    // and restart the system-sound capture if macOS stops it, so the recording runs until the call really ends.
+    private var activity: NSObjectProtocol?
+    private var configObserver: NSObjectProtocol?
+    private var stopping = false
+    private var streamRestarts = 0
 
     /// Starts both tracks. Throws only if the microphone can't be used; without Screen Recording permission it records you alone.
     func start(youURL: URL, othersURL: URL) async throws {
@@ -24,6 +30,17 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         let y = try WavWriter(url: youURL, started: started), o = try WavWriter(url: othersURL, started: started)
         queue.sync { you = y; others = o }
 
+        try startMic()
+        activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording a meeting")
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+            guard let self, !self.stopping else { return }
+            self.engine.inputNode.removeTap(onBus: 0)              // the mic changed: carry on with the new one (gaps become silence)
+            try? self.startMic()
+        }
+        try await startSystemAudio()
+    }
+
+    private func startMic() throws {
         let input = engine.inputNode, fmt = input.outputFormat(forBus: 0)
         guard fmt.sampleRate > 0, fmt.channelCount > 0 else { throw RecorderError("No microphone is connected.") }
         input.installTap(onBus: 0, bufferSize: 4096, format: fmt) { [weak self] buffer, _ in
@@ -32,7 +49,9 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         }
         engine.prepare()
         do { try engine.start() } catch { input.removeTap(onBus: 0); throw RecorderError("The microphone couldn't start (\(error.localizedDescription)).") }
+    }
 
+    private func startSystemAudio() async throws {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard let display = content.displays.first else { return }
@@ -50,6 +69,9 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
     }
 
     func stop() async {
+        stopping = true
+        if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
+        if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
         if let s = stream { try? await s.stopCapture() }
         stream = nil
         if engine.isRunning { engine.stop() }
@@ -61,7 +83,18 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         }
     }
 
-    func stream(_ stream: SCStream, didStopWithError error: Error) { onStreamError?(error.localizedDescription) }
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        guard !stopping else { return }
+        self.stream = nil
+        guard streamRestarts < 5 else { onStreamError?(error.localizedDescription); return }
+        streamRestarts += 1
+        Task { [weak self] in                                       // e.g. the screen locked or the display changed: try again
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard let self, !self.stopping else { return }
+            try? await self.startSystemAudio()
+            if self.stream == nil { self.onStreamError?(error.localizedDescription) }
+        }
+    }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, sample.isValid, let desc = sample.formatDescription,

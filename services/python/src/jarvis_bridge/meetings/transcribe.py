@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 CHUNK_SECONDS = 28
+GAP_SECONDS = 1.0                      # silence between the joined stretches with sound sent to whisper.cpp
 QUIET_RMS = 120                        # int16 RMS below this is treated as silence (a quiet room is ~20-80)
 _TS = re.compile(r"^\[(\d+):(\d+):(\d+(?:\.\d+)?)\s*-->\s*(\d+):(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$")
 _NOISE = re.compile(r"^\s*[\[(][^\])]*[\])]\s*$")          # [BLANK_AUDIO], (music), [Silence] ...
@@ -31,7 +32,7 @@ class Segment:
 
 
 class Track:
-    """A 16-bit mono WAV read once into memory (a one-hour track at 16 kHz is ~115 MB)."""
+    """A 16-bit mono WAV read once into memory (a one-hour track at 16 kHz is ~115 MB). No length limit."""
     def __init__(self, path: Path):
         try:
             with wave.open(str(path), "rb") as w:
@@ -46,14 +47,32 @@ class Track:
     @property
     def seconds(self) -> float: return len(self.samples) / self.rate if self.rate else 0.0
 
-    def rms(self, start: float, end: float) -> float:
+    def rms(self, start: float, end: float, fine: bool = False) -> float:
         a, b = max(0, int(start * self.rate)), min(len(self.samples), int(end * self.rate))
         if b <= a: return 0.0
-        if b - a <= 64_000: part = self.samples[a:b]
-        else:                                                              # long windows: 40 evenly spaced 0.1 s blocks are enough
-            gap = (b - a - 1600) // 39
-            part = array.array("h"); [part.extend(self.samples[a + i * gap: a + i * gap + 1600]) for i in range(40)]
+        step = max(1, (b - a) // (1000 if fine else 64_000))                                   # long windows: every n-th sample across the WHOLE window
+        part = self.samples[a:b:step]                                      # (a few sampled blocks could all land in a pause)
         return math.sqrt(sum(x * x for x in part) / len(part))
+
+    def has_sound(self, window: float = 30.0) -> bool:
+        """True if any stretch of the track is louder than silence: a long meeting where you speak rarely still counts."""
+        t = 0.0
+        while t < self.seconds:
+            if self.rms(t, min(self.seconds, t + window)) >= QUIET_RMS / 4: return True
+            t += window
+        return False
+
+    def write_regions(self, path: Path, regions: list, gap: float = GAP_SECONDS) -> list:
+        """Writes only `regions` (call seconds) to `path`, with `gap` s of silence between; returns (start in file, start in call, length)."""
+        spans, pos, pad = [], 0.0, array.array("h", bytes(int(gap * self.rate) * 2))
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(self.rate)
+            for a, b in regions:
+                part = self.samples[int(a * self.rate): int(b * self.rate)]
+                w.writeframes(part.tobytes()); spans.append((pos, a, len(part) / self.rate)); pos += len(part) / self.rate
+                w.writeframes(pad.tobytes()); pos += gap
+        path.chmod(0o600)
+        return spans
 
     def wav_bytes(self, start: float, end: float) -> bytes:
         a, b = max(0, int(start * self.rate)), min(len(self.samples), int(end * self.rate))
@@ -61,6 +80,32 @@ class Track:
         with wave.open(buf, "wb") as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(self.rate); w.writeframes(self.samples[a:b].tobytes())
         return buf.getvalue()
+
+
+def voiced_regions(track: Track, frame: float = 0.5, pad: float = 1.0, join_gap: float = 3.0) -> list:
+    """(start, end) seconds of the parts with sound, padded and joined when close; scans the whole track, however long."""
+    loud, t = [], 0.0
+    while t < track.seconds:
+        if track.rms(t, min(track.seconds, t + frame), fine=True) >= QUIET_RMS: loud.append(t)
+        t += frame
+    out = []
+    for t in loud:
+        a, b = max(0.0, t - pad), min(track.seconds, t + frame + pad)
+        if out and a - out[-1][1] <= join_gap: out[-1][1] = max(out[-1][1], b)
+        else: out.append([a, b])
+    return [(round(a, 3), round(b, 3)) for a, b in out]
+
+
+def _to_call_span(spans: list, a: float, b: float) -> tuple:
+    """A line's times in the joined file → times in the call, kept inside the stretch the line starts in
+    (whisper often stretches a line's end over the gap to the next stretch, which may be minutes later in the call)."""
+    best = spans[0] if spans else (0.0, 0.0, 0.0)
+    for s in spans:
+        if s[0] <= a: best = s
+        else: break
+    pos, start, length = best
+    clamp = lambda t: start + min(max(0.0, t - pos), length)
+    return clamp(a), max(clamp(a), clamp(b))
 
 
 def parse_whisper_cpp(out: str) -> list:
@@ -80,15 +125,27 @@ def _keep(track: Track, start: float, end: float, text: str) -> bool:
 
 def transcribe_track(engines, track: Track, speaker: str, *, timeout_floor: float = 600) -> list:
     """Segments for one track, using the local engine the Voice settings picked (Apple speech can't run here)."""
-    if track.seconds < 0.5 or track.rms(0, track.seconds) < QUIET_RMS / 4: return []
+    if track.seconds < 0.5 or not track.has_sound(): return []
     f = engines.find(); engine = engines.stt_engine(f)
     if engine == "apple":
         raise TranscribeError("Meeting transcripts need a local speech model. Download Whisper in Settings → Voice, then press Try again.")
     if engine == "whisper" and f.whisper_cpp and f.ggml_model:
-        lang = "en" if f.ggml_model.name.endswith(".en.bin") else "auto"
-        args = [str(f.whisper_cpp), "-m", str(f.ggml_model), "-f", str(track.path), "-np", "-l", lang]
-        out = engines._exec(args, f, max(timeout_floor, track.seconds * 2))
-        return [Segment(round(a, 2), round(b, 2), speaker, t) for a, b, t in parse_whisper_cpp(out.stdout) if _keep(track, a, b, t)]
+        # whisper.cpp on a whole long call skips speech that follows minutes of silence (seen on a 70-minute test: 2 of 5 lines lost).
+        # So only the stretches with sound go in, joined with short gaps, and the times are mapped back to the call's clock.
+        regions = voiced_regions(track)
+        if not regions: return []
+        voiced = track.path.with_name(track.path.stem + ".voiced.wav")
+        spans = track.write_regions(voiced, regions)
+        try:
+            lang = "en" if f.ggml_model.name.endswith(".en.bin") else "auto"
+            args = [str(f.whisper_cpp), "-m", str(f.ggml_model), "-f", str(voiced), "-np", "-l", lang]
+            out = engines._exec(args, f, max(timeout_floor, sum(b - a for a, b in regions) * 3))   # no cap on call length
+        finally: voiced.unlink(missing_ok=True)
+        segs = []
+        for a, b, t in parse_whisper_cpp(out.stdout):
+            a2, b2 = _to_call_span(spans, a, b)
+            if _keep(track, a2, b2, t): segs.append(Segment(round(a2, 2), round(b2, 2), speaker, t))
+        return segs
     segs, t = [], 0.0
     while t < track.seconds:                                           # sherpa-onnx engines: one short piece at a time
         end = min(track.seconds, t + CHUNK_SECONDS)
@@ -112,10 +169,10 @@ def merge(you: list, others: list) -> list:
 
 
 def to_markdown(segments: list) -> str:
-    lines, last = [], None
+    lines, last, last_end = [], None, 0.0
     for s in segments:
         stamp = f"{int(s.start // 60):02d}:{int(s.start % 60):02d}"
-        if s.speaker == last and lines: lines[-1] += " " + s.text
+        if s.speaker == last and lines and s.start - last_end < 30: lines[-1] += " " + s.text   # a long pause starts a new line
         else: lines.append(f"[{stamp}] {s.speaker}: {s.text}")
-        last = s.speaker
+        last, last_end = s.speaker, s.end
     return "\n".join(lines)

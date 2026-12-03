@@ -98,6 +98,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSCalendarsUsageDescription</key><string>Shows your week in Workspace → Calendar and saves events you add there to the Calendar app.</string>
   <key>NSRemindersFullAccessUsageDescription</key><string>Shows and adds your to-dos in Workspace → Calendar using the Reminders app.</string>
   <key>NSRemindersUsageDescription</key><string>Shows and adds your to-dos in Workspace → Calendar using the Reminders app.</string>
+  <key>NSContactsUsageDescription</key><string>Shows your contacts' names instead of phone numbers in Knowledge → "See what was kept and skipped". Your contacts are read on this Mac only and never stored or sent.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
 </dict></plist>
 PLIST

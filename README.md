@@ -33,6 +33,11 @@ Native SwiftUI app · tested Python bridge · your models, your Mac, your data.
 | 🎙️ **Voice** | Push-to-talk and a Voice screen. Speech to text with Whisper (pick a size from Base to Large v3), Parakeet or Apple's on-device recognizer; spoken replies with Kokoro voices (the default "Jarvis" voice, a speed slider and an optional faster model), Piper, or the Mac's own voices. The first sentence is spoken while the rest is prepared. Every download asks first. |
 | 🗂️ **Knowledge** | A personal knowledge base built on your Mac from your messages (iMessage, WhatsApp), Apple Notes, folders and, if you switch it on, Photos. Up to 400 items per run, 2 years back. A local model sorts everything into topics, each file gets its own note, and chat shows "Used N notes from Knowledge" when an answer drew on it. Search by meaning uses nomic-embed-text. Off until you consent. |
 | 🎧 **Meetings** | Work → Meetings notices calls (off by default), records both sides, transcribes locally with Whisper and writes notes with a local model. Recordings are deleted after the transcript. |
+| ☀️ **Morning brief** | A routine that emails you each morning: today's calendar, reminders, unread mail (Apple Mail accounts too) and the weather, with a short summary written by a local model. |
+| ❓ **Ask your Knowledge** | Knowledge → Ask answers from your knowledge base and Obsidian vault only, with clickable sources. |
+| 📏 **Context bar** | The composer shows how much of the model's context window a chat uses; "Compact conversation" folds earlier turns into a summary. |
+| 🔌 **Connectors** | MCP servers, plugins and skills on one page, with suggestions based on the apps you use (counted locally). |
+| 🏝️ **Island** | The floating assistant can be a pet, a notch-style island the chat tucks under, or both. |
 | 🌦️ **Weather** | Through the Open-Meteo MCP server, with a built-in guide so even small models look up the place and give the real forecast. |
 | 🧠 **Memory** | Say "remember …". Notes live in local SQLite (FTS5), are all listed when you open the screen, can be undone, and never store secrets. |
 | 🪪 **Profile** | Tell it what to call you (asked once at first launch), set how you like answers, and write your own standing instructions. Kept tiny on purpose, see [Profile](#profile). |
@@ -208,6 +213,8 @@ ArjunOS is built to stay quiet when you are not using it.
 - **Background animation that sleeps.** The drifting background runs at 5 fps and stops when the window is hidden or covered, when ArjunOS is not frontmost, in Low Power Mode, or with Reduce Motion on.
 - **Polite polling.** Engine discovery is quick only while no model is connected, relaxed once one is, and slower when the window is hidden. Opening the window triggers one immediate catch-up.
 - **Browser reading backs off.** If a page keeps looking the same, background reads space out (4 s up to 32 s) and pause while the app is in the background. Sending a message always reads the page fresh.
+- **Wake phrase without a busy main thread.** Listening restarts only for the current listener, with a back-off on errors (an endless restart loop used to keep the main thread 83–95% busy).
+- **Pages that switch lightly.** A short fade between pages, Calendar data loaded in the background, lazy lists, and decorative animations that pause when ArjunOS isn't frontmost.
 
 ## Security model
 

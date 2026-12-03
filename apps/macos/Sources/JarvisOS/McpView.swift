@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import JarvisCore
 
-private struct EditTarget: Identifiable {
+struct EditTarget: Identifiable {
     let id = UUID()
     var name: String
     var text: String
@@ -29,12 +29,14 @@ struct McpView: View {
     @State private var toDelete: MCPServer?
     @State private var toApprove: MCPServer?
     @State private var banner: String?
+    /// Shown inside Connectors: the page title comes from there.
+    var embedded = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text("MCP Servers").font(.largeTitle.bold())
+                    if !embedded { Text("MCP Servers").font(.largeTitle.bold()) }
                     Spacer()
                     Button { Task { await model.refreshMCP() } } label: { Label("Reload", systemImage: "arrow.clockwise") }
                     Button {
@@ -156,7 +158,7 @@ private struct ServerCard: View {
     }
 }
 
-private struct ServerEditor: View {
+struct ServerEditor: View {
     @Environment(AppModel.self) private var model
     @State var target: EditTarget
     let close: () -> Void

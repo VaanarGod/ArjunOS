@@ -277,6 +277,13 @@ public struct RoutineItem: Codable, Sendable, Equatable, Identifiable {
     public var lastRun: Double?
     public var lastOutcome: String
     public var nextRun: Double?
+    public var deliver: [String]?           // also send to: "whatsapp", "email" (older bridges leave it out)
+    public var place: String?               // morning brief: the town or city for the weather
+    public var sections: [String]?          // morning brief: calendar, reminders, mail, weather ([] = all)
+    public var mailFocus: [String]?         // morning brief: senders or words shown first (nil = the bridge's defaults)
+    public var mailSkip: [String]?          // morning brief: senders or words left out (nil = the bridge's defaults)
+    public var aiSummary: Bool?             // morning brief: a local model sums up the kept mail (nil = on)
+    public var appleMail: Bool?             // morning brief: also unread mail from Apple Mail's accounts (school Exchange)
 
     public var outcomeText: String? {
         switch lastOutcome {
@@ -301,13 +308,34 @@ public struct RoutineDraft: Codable, Sendable, Equatable {
     public var acOnly: Bool
     public var minFreeMb: Int
     public var model: String
+    public var deliver: [String]?
+    public var place: String?
+    public var sections: [String]?
+    public var mailFocus: [String]?
+    public var mailSkip: [String]?
+    public var appleMail: Bool?
+    public var aiSummary: Bool?
+    public static let defaultMailFocus = ["nytimes.com", "new york times"]
+    public static let defaultMailSkip = ["linkedin.com", "facebookmail.com", "quora.com"]
+    public static let morningSections = ["calendar", "reminders", "mail", "weather"]
     public init(kind: String = "reminder", title: String = "", message: String = "", schedule: RoutineSchedule = RoutineSchedule(),
-                enabled: Bool = true, acOnly: Bool = false, minFreeMb: Int = 2000, model: String = "") {
+                enabled: Bool = true, acOnly: Bool = false, minFreeMb: Int = 2000, model: String = "",
+                deliver: [String]? = nil, place: String? = nil, sections: [String]? = nil) {
         self.kind = kind; self.title = title; self.message = message; self.schedule = schedule
         self.enabled = enabled; self.acOnly = acOnly; self.minFreeMb = minFreeMb; self.model = model
+        self.deliver = deliver; self.place = place; self.sections = sections
     }
+    func with(_ f: (inout RoutineDraft) -> Void) -> RoutineDraft { var d = self; f(&d); return d }
     public init(_ r: RoutineItem) {
-        self.init(kind: r.kind, title: r.title, message: r.message, schedule: r.schedule, enabled: r.enabled, acOnly: r.acOnly, minFreeMb: r.minFreeMb, model: r.model)
+        self.init(kind: r.kind, title: r.title, message: r.message, schedule: r.schedule, enabled: r.enabled, acOnly: r.acOnly, minFreeMb: r.minFreeMb, model: r.model,
+                  deliver: r.deliver, place: r.place, sections: r.sections)
+        self.mailFocus = r.mailFocus; self.mailSkip = r.mailSkip; self.appleMail = r.appleMail; self.aiSummary = r.aiSummary
+    }
+    /// The morning brief: calendar, reminders, unread mail and weather, emailed to your own address on weekday mornings.
+    public static func morning() -> RoutineDraft {
+        RoutineDraft(kind: "morning", title: "Morning brief", schedule: RoutineSchedule(type: "weekdays", at: "07:00"),
+                     deliver: ["email"], place: "", sections: morningSections)
+            .with { $0.mailFocus = defaultMailFocus; $0.mailSkip = defaultMailSkip; $0.appleMail = true }
     }
     /// Problems the editor shows before saving (the bridge checks the same rules again).
     public var problems: [String] {
@@ -317,6 +345,7 @@ public struct RoutineDraft: Codable, Sendable, Equatable {
         if schedule.type == "weekly" && schedule.days.isEmpty { out.append("Choose at least one day.") }
         if schedule.type == "once" && schedule.date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) == nil { out.append("Choose a date.") }
         if schedule.type == "interval" && !(5...10080).contains(schedule.everyMinutes) { out.append("The interval must be between 5 minutes and 7 days.") }
+        if kind == "morning" && sections?.isEmpty == true { out.append("Choose at least one thing to include.") }
         return out
     }
 }

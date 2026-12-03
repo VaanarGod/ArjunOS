@@ -20,11 +20,12 @@ from ..security.untrusted import wrap_untrusted
 from . import graph as kgraph, kbvault, topics as ktopics
 from .photos import PhotosSource, photos_dir
 from .chatwindow import ChatLimits
-from .cyclestore import CycleStore
+from .cyclestore import CommitOutcome, CycleStore, NoteDraft
 from .files import build_sources
 from .imessage import IMessageSource
 from .notes import NotesSource
 from .whatsapp import WhatsAppSource
+from .activity import ActivityLog, describe as describe_item
 from .runner import Mode, Progress, RunOptions, run as run_pipeline
 
 REFRESH_EVERY = 20.0
@@ -53,6 +54,7 @@ class KnowledgeService:
         self.whatsapp_db, self.notes_db = whatsapp_db, notes_db
         self.store = CycleStore(self.state_dir / "knowledge.db", clock)
         self.index = VaultIndex(self.state_dir / "knowledge_index.db")
+        self.activity = ActivityLog(self.state_dir / "knowledge_activity.jsonl")   # kept/skipped/sensitive per item, described only (no content)
         self.run_hooks: list = []                          # [(async on_start(), async on_end())]: e.g. WhatsApp connects only while a scan runs
         self.embedder_provider = None                      # () -> Embedder | None: semantic search's embedding model (e.g. nomic-embed-text), for topics
         self.describe_provider = None                      # async () -> (async (prompt, image_b64) -> text) | None: the knowledge model when it can see photos
@@ -206,7 +208,8 @@ class KnowledgeService:
                 try: describe = await self.describe_provider()
                 except Exception: describe = None
             opts = RunOptions(mode=m, max_items=int(max_items or c.knowledge_max_items_per_run),
-                              limits=ChatLimits(lookback_days=c.knowledge_imessage_days, max_window_bytes=c.knowledge_window_bytes, num_ctx=c.knowledge_num_ctx), ocr=ocr, describe=describe)
+                              limits=ChatLimits(lookback_days=c.knowledge_imessage_days, max_window_bytes=c.knowledge_window_bytes, num_ctx=c.knowledge_num_ctx), ocr=ocr, describe=describe,
+                              on_item=lambda cand, verdict, reason, title, **kw: self.activity.add(describe_item(cand, verdict, reason, title, now=self._clock(), **kw)))
             def on_progress(p: Progress): self.progress = p
             res = await run_pipeline(conns, self.store, generate, opts, on_progress=on_progress, cancelled=self._cancel.is_set, today=self._clock)
             self.progress = res.progress
@@ -226,6 +229,21 @@ class KnowledgeService:
             for on_end in started:
                 try: await on_end()
                 except Exception: pass
+
+    async def keep_anyway(self, entry_id: str) -> dict:
+        """The owner overrides a skip from the activity log: the model's summary of that item becomes a note."""
+        if self.running: raise KnowledgeError(409, "Wait for the running analysis to finish, then try again.")
+        e = await asyncio.to_thread(self.activity.find, entry_id)
+        if not e or not e.get("keep") or not e.get("understood"): raise KnowledgeError(404, "That item can't be kept: the model wrote nothing about it.")
+        k = e["keep"]
+        draft = NoteDraft(k["item_id"], k["bucket"], e.get("kind", ""), k.get("folder", ""), k.get("source_id", ""), k.get("title") or "Kept item",
+                          e["understood"], float(e.get("date") or 0), bool(k.get("is_group")), k.get("meta") or {})
+        if self.store.add_note(draft) != CommitOutcome.SAVED: raise KnowledgeError(507, "Couldn't save the note. Is the disk full?")
+        self.activity.mark_kept(entry_id)
+        self._log("knowledge_keep_anyway", source=e.get("kind", ""))                     # no names or text in the audit log
+        try: await self.build(None)
+        except Exception: return {"kept": True, "rebuilt": False}         # saved; the next run or rebuild writes the file
+        return {"kept": True, "rebuilt": True}
 
     async def build(self, generate=None) -> dict:
         """(Re)assemble the knowledge base from the stored summaries. Reads no source."""
@@ -253,12 +271,12 @@ class KnowledgeService:
             self.store.set_meta("topics", json.dumps({k: v for k, v in learned.items() if k in live}))
         files = kbvault.plan(notes, portrait=portrait, now=self._clock(), topics=topics)
         report = await asyncio.to_thread(kbvault.publish, self.kb_root(), files)
-        self.refresh(force=True)
+        await asyncio.to_thread(self.refresh, force=True)      # a full re-index can take seconds: keep it off the event loop
         return {**report.as_dict(), "notes": len(files), "portrait": "model" if portrait else "fallback"}
 
     def reset(self, *, delete_files: bool = False) -> dict:
         if self.running: raise KnowledgeError(409, "Stop the running analysis first.")
-        self.store.wipe_everything()
+        self.store.wipe_everything(); self.activity.clear()
         self.store.set_meta("last_run", "null"); self.store.set_meta("lifetime", "{}"); self.store.set_meta("sched", "{}"); self.last_run = None
         removed = kbvault.remove_generated(self.kb_root()) if delete_files else None
         self.refresh(force=True)

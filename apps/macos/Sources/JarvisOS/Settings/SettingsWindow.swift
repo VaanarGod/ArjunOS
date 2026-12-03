@@ -8,6 +8,7 @@ import JarvisCore
 struct SettingsWindowRoot: View {
     @Environment(AppModel.self) private var model
     @AppStorage(UIDesign.storageKey) private var design = UIDesign.classic.rawValue
+    @AppStorage(DarkTint.storageKey) private var tint = DarkTint.black.rawValue           // Settings → Appearance → Black tint
 
     var body: some View {
         let dark = UIDesign(rawValue: design) == .dark
@@ -18,6 +19,7 @@ struct SettingsWindowRoot: View {
             .foregroundStyle(dark ? DarkPalette.text : Color.primary)
             .tint(dark ? DarkPalette.accent : Theme.accent)
             .environment(\.flatDesign, dark)
+            .environment(\.darkTint, DarkTint(rawValue: tint) ?? .black)
             .environment(model.visibleBrowser)
             .preferredColorScheme(.dark)
             .background(AuxiliaryWindowMarker())

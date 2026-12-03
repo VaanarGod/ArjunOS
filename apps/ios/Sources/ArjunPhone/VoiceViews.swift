@@ -169,8 +169,11 @@ struct VoiceScreen: View {
     }
 
     private func addPhoto(_ img: UIImage) {
-        guard model.pendingPhotos.count < CompanionClient.maxImages, let a = PhotoAttach.attachment(img) else { return }
-        withAnimation(PhoneTheme.spring) { model.pendingPhotos.append(a) }
+        guard model.pendingPhotos.count < CompanionClient.maxImages else { return }
+        Task {                                              // with the text read from it, for Mac models that can't see pictures
+            guard let a = await PhotoAttach.read(img), model.pendingPhotos.count < CompanionClient.maxImages else { return }
+            withAnimation(PhoneTheme.spring) { model.pendingPhotos.append(a) }
+        }
     }
 
     private var controls: some View {

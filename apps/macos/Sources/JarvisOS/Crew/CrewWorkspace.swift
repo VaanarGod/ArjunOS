@@ -103,6 +103,8 @@ private struct ChatPanel: View {
     @Environment(AppModel.self) private var model
     let agent: CrewAgent
     @State private var draft = ""
+    /// Stable ids for the report rows built below, so the height cache hits and the web view is not rebuilt on every render.
+    @State private var reportID = UUID()
 
     var body: some View {
         let crew = model.crew
@@ -110,7 +112,7 @@ private struct ChatPanel: View {
         VStack(spacing: 8) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
+                    LazyVStack(alignment: .leading, spacing: 12) {
                         workBlock
                         ForEach(agent.chat) { m in
                             MessageRow(message: m, name: agent.title, streaming: agent.chatBusy && m.id == agent.chat.last?.id).id(m.id)
@@ -141,15 +143,19 @@ private struct ChatPanel: View {
     @ViewBuilder private var workBlock: some View {
         let crew = model.crew
         if agent.isBoss {
-            if !crew.finalText.isEmpty { MessageRow(message: ChatMessage(role: "assistant", content: crew.finalText), name: "Boss", streaming: false) }
+            if !crew.finalText.isEmpty { MessageRow(message: report(crew.finalText), name: "Boss", streaming: false) }
             else { Text(agent.detail.isEmpty ? (crew.isRunning ? "Waiting for the workers…" : "") : "Boss: \(agent.detail)…").font(.callout).foregroundStyle(.secondary) }
         } else if !agent.report.isEmpty {
-            MessageRow(message: ChatMessage(role: "assistant", content: agent.report), name: agent.title, streaming: false)
+            MessageRow(message: report(agent.report), name: agent.title, streaming: false)
         } else if agent.message.content.isEmpty && (agent.message.activity?.isEmpty ?? true) {
             Text(agent.state == "queued" ? "Waiting for its turn." : (agent.state == "failed" ? agent.detail : "Starting…")).font(.callout).foregroundStyle(.secondary)
         } else {
             MessageRow(message: agent.message, name: agent.title, streaming: agent.state == "working")
         }
+    }
+
+    private func report(_ text: String) -> ChatMessage {
+        var m = ChatMessage(role: "assistant", content: text); m.id = reportID; return m
     }
 
     private func send() {

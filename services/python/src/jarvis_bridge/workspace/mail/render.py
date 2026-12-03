@@ -61,13 +61,18 @@ def _is_attachment(part) -> bool:
 _INVISIBLE = re.compile("[­͏؜ᅟᅠ឴឵᠎​-‏‪-‮⁠-⁤⁪-⁯ㅤ﻿ﾠ]")
 
 
+# A tag, reading quoted attribute values whole: alt="Check out >" must not end the tag early.
+_TAG = re.compile(r"""<[A-Za-z/!?](?:[^>"']|"[^"]*"|'[^']*')*>""")
+
+
 def html_to_text(t: str) -> str:
     t = re.sub(r"(?is)<!--.*?-->", "", t)
     t = re.sub(r"(?is)<(script|style|head|title|noscript|template|svg)\b[^>]*>.*?</\1\s*>", "", t)
     t = re.sub(r"(?i)<br\s*/?>", "\n", t)
     t = re.sub(r"(?i)</(?:p|div|li|tr|h[1-6]|table|blockquote|section|article)\s*>", "\n", t)
     t = re.sub(r"(?i)<li\b[^>]*>", "• ", t)
-    t = html.unescape(re.sub(r"<[^>]+>", "", t))
+    t = re.sub(r"<[A-Za-z/!][^<>]*$", "", _TAG.sub("", t))           # a tag cut off where a preview stops
+    t = html.unescape(t)
     t = _INVISIBLE.sub("", t).replace(" ", " ")
     t = re.sub(r"[ \t\r\f\v]+", " ", t)
     t = re.sub(r" *\n *", "\n", t)

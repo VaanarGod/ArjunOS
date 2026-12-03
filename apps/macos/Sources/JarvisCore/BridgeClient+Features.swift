@@ -100,6 +100,12 @@ extension BridgeClient {
         return try await get("/v1/context?endpoint=\(endpoint.addingPercentEncoding(withAllowedCharacters: allowed) ?? endpoint)&model=\(model.addingPercentEncoding(withAllowedCharacters: allowed) ?? model)")
     }
     struct ContextSettingsBody: Encodable { var contextMaxTokens: Int }
+    /// Compact: the model summarises `messages` (the earlier turns of a chat) so the chat fits its context window again.
+    public struct CompactResult: Codable, Sendable, Equatable { public var summary: String; public var charsBefore: Int; public var charsAfter: Int }
+    public func compactChat(endpoint: String, model: String, messages: [ChatMessage]) async throws -> CompactResult {
+        try await send("POST", "/v1/chat/compact", body: ChatBody(endpoint: endpoint, model: model,
+                                                                 messages: messages.map { .init(role: $0.role, content: $0.content, attachments: nil) }))
+    }
     struct ContextMaxOnly: Decodable { var contextMaxTokens: Int }
     public func contextMaxTokens() async throws -> Int { (try await get("/v1/settings", as: ContextMaxOnly.self)).contextMaxTokens }
     public func setContextMaxTokens(_ n: Int) async throws { let _: ContextMaxOnly = try await send("PUT", "/v1/settings", body: ContextSettingsBody(contextMaxTokens: n)) }

@@ -15,8 +15,11 @@ struct DarkChatScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            ZStack(alignment: .bottom) {
+            Group {
                 if model.current.messages.isEmpty { emptyState } else { messageList }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom, spacing: 0) {         // the page chip, banners and composer take real space, so replies scroll above them
                 VStack(spacing: 8) {
                     if let e = model.streamError { ErrorStrip(text: e).transition(.opacity) }
                     if !ui.inspectorShown { ApprovalBanner() }          // approvals live in the inspector; shown here when it is hidden
@@ -30,7 +33,9 @@ struct DarkChatScreen: View {
                 .animation(Theme.smooth, value: model.approvals.count)
                 .animation(Theme.smooth, value: model.streamError)
                 .frame(maxWidth: 760)
-                .padding(.horizontal, 30).padding(.bottom, 16)
+                .padding(.horizontal, 30).padding(.top, 8).padding(.bottom, 16)
+                .frame(maxWidth: .infinity)
+                .background(DarkPalette.window)
             }
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
@@ -54,18 +59,6 @@ struct DarkChatScreen: View {
                 .overlay(Capsule().strokeBorder(DarkPalette.border))
             DarkDocButton()
             DarkBrowserButton()
-            Button { ui.inspectorOpen.toggle() } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "sidebar.right").font(.system(size: 11))
-                    Text("Inspector ⌥⌘I")
-                }
-                .font(.system(size: 12)).foregroundStyle(ui.inspectorOpen ? DarkPalette.text : DarkPalette.pillText)
-                .padding(.horizontal, 10).padding(.vertical, 3)
-                .background(Capsule().fill(ui.inspectorOpen ? DarkPalette.itemOn : .clear))
-                .overlay(Capsule().strokeBorder(DarkPalette.border))
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain).help(ui.inspectorShown || !ui.inspectorOpen ? "Show or hide the inspector (⌥⌘I)" : "The window is too narrow for the inspector")
         }
         .padding(.leading, 26).padding(.trailing, 16)
         .frame(height: 48)
@@ -84,7 +77,7 @@ struct DarkChatScreen: View {
                             .id(m.id)
                             .transition(.opacity)
                     }
-                    Color.clear.frame(height: 160).id("bottom")
+                    Color.clear.frame(height: 12).id("bottom")
                 }
                 .frame(maxWidth: 760, alignment: .leading)
                 .padding(.leading, 40).padding(.trailing, 30).padding(.top, 22)
@@ -132,7 +125,7 @@ struct DarkChatScreen: View {
 
     private func send() {
         let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !model.isStreaming, !model.isReadingFiles else { return }
+        guard model.canSend(t) else { return }
         draft = ""
         model.send(t)
     }

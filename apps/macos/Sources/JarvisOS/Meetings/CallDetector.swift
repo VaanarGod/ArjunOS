@@ -10,13 +10,13 @@ import CoreAudio
 @MainActor
 final class CallDetector {
     /// Bundle-id prefixes of apps that hold calls. Browser helper processes share the browser's prefix.
-    static let callApps: [(prefix: String, name: String)] = [
+    nonisolated static let callApps: [(prefix: String, name: String)] = [
         ("us.zoom.xos", "Zoom"), ("com.microsoft.teams", "Teams"), ("com.apple.FaceTime", "FaceTime"), ("com.tinyspeck.slackmacgap", "Slack"),
         ("net.whatsapp.WhatsApp", "WhatsApp"), ("com.hnc.Discord", "Discord"), ("com.cisco.webex", "Webex"), ("com.webex", "Webex"),
         ("com.google.Chrome", "Chrome"), ("com.apple.WebKit.GPU", "Safari"), ("com.apple.Safari", "Safari"), ("company.thebrowser", "Arc"),
         ("com.brave.Browser", "Brave"), ("com.microsoft.edgemac", "Edge"), ("org.mozilla.firefox", "Firefox")]
 
-    static func name(forBundle id: String) -> String? { callApps.first { id.hasPrefix($0.prefix) }?.name }
+    nonisolated static func name(forBundle id: String) -> String? { callApps.first { id.hasPrefix($0.prefix) }?.name }
 
     /// Called about once a second while the microphone is in use, and once with an empty set when it stops.
     var onTick: ((Set<String>) -> Void)?
@@ -86,10 +86,17 @@ final class CallDetector {
         }
     }
 
-    private func tick() { onTick?(Self.callAppsOnMic()) }
+    /// The Core Audio process scan runs off the main thread: it ticks every second for as long as the mic is in use.
+    private func tick() {
+        Task { [weak self] in
+            let apps = await Task.detached(priority: .utility) { CallDetector.callAppsOnMic() }.value
+            guard let self, self.timer != nil else { return }
+            self.onTick?(apps)
+        }
+    }
 
     /// Names of call apps whose audio input is running now (macOS 14.2+ per-process audio objects).
-    static func callAppsOnMic() -> Set<String> {
+    nonisolated static func callAppsOnMic() -> Set<String> {
         let own = Bundle.main.bundleIdentifier ?? "-"
         if #available(macOS 14.2, *) {
             return Set(prop(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList, AudioObjectID(0)).compactMap { p -> String? in
@@ -104,18 +111,18 @@ final class CallDetector {
     }
 
     // MARK: Core Audio helpers
-    static func address(_ sel: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    nonisolated static func address(_ sel: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     }
 
-    static func prop<T>(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector, _ zero: T) -> [T] {
+    nonisolated static func prop<T>(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector, _ zero: T) -> [T] {
         var a = address(sel), size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(obj, &a, 0, nil, &size) == noErr, size > 0 else { return [] }
         var out = [T](repeating: zero, count: Int(size) / MemoryLayout<T>.stride)
         return AudioObjectGetPropertyData(obj, &a, 0, nil, &size, &out) == noErr ? out : []
     }
 
-    static func string(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector) -> String? {
+    nonisolated static func string(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector) -> String? {
         var a = address(sel)
         var value: Unmanaged<CFString>?, size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
         guard AudioObjectGetPropertyData(obj, &a, 0, nil, &size, &value) == noErr else { return nil }

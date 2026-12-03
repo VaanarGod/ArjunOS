@@ -13,7 +13,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from ...inference.base import ChatMessage
 from ..cloud.presets import is_cloud_key
+from ...security.untrusted import wrap_untrusted
 from .pairing import TokenStore, valid_client_host
+from .chatsync import MAX_CHAT_FILE, clean_appearance
 
 PAGE = Path(__file__).with_name("web.html")
 MAX_BODY = 512 * 1024
@@ -27,6 +29,7 @@ class Msg(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(max_length=40_000)
     images: list[str] | None = Field(default=None, max_length=4)      # photos with a user message: JPEG or PNG, base64 (voice mode "what is this?")
+    image_text: str | None = Field(default=None, max_length=20_000)   # text the phone read from those photos, for a model that can't see pictures
 
     @field_validator("images")
     @classmethod
@@ -76,7 +79,9 @@ def create_companion_app(ws, tokens: TokenStore) -> FastAPI:
         origin = request.headers.get("origin")
         if origin and origin != f"http://{request.headers.get('host')}": return JSONResponse({"error": "cross-origin"}, 403)
         try:
-            limit = MAX_AUDIO if request.url.path == "/api/companion/voice/transcribe" else MAX_CHAT if request.url.path == "/api/companion/chat" else MAX_BODY
+            path = request.url.path
+            limit = (MAX_AUDIO if path == "/api/companion/voice/transcribe" else MAX_CHAT if path == "/api/companion/chat"
+                     else MAX_CHAT_FILE if path.startswith("/api/companion/chats/") else MAX_BODY)
             if int(request.headers.get("content-length", "0")) > limit: return JSONResponse({"error": "too large"}, 413)
         except ValueError: return JSONResponse({"error": "bad length"}, 400)
         if request.url.path == "/" or request.url.path == "/manifest.json":
@@ -106,7 +111,10 @@ def create_companion_app(ws, tokens: TokenStore) -> FastAPI:
 
     @app.get("/api/companion/ping")
     async def ping(request: Request):
-        return {"ok": True, "name": "arjunos", "auth": "token", "device": request.state.device["name"]}
+        # every address this Mac answers on (Wi-Fi first, then its .local name, then Tailscale), so the phone can use the
+        # home network when it is on the same Wi-Fi and fall back to Tailscale elsewhere
+        return {"ok": True, "name": "arjunos", "auth": "token", "device": request.state.device["name"],
+                "addresses": await asyncio.to_thread(_mac_addresses, ws)}
 
     @app.get("/api/companion/info")
     async def info(request: Request):
@@ -204,6 +212,42 @@ def create_companion_app(ws, tokens: TokenStore) -> FastAPI:
         except VoiceError as e: raise HTTPException(e.status, str(e))
         return Response(content=wav, media_type="audio/wav")
 
+    # ---- chat history shared with the Mac app (same JSON files; the newer copy wins) ----
+    def chats(): return ws.companion.chats
+
+    @app.get("/api/companion/chats")
+    async def chat_list(): return {"chats": await asyncio.to_thread(chats().list)}
+
+    @app.get("/api/companion/chats/{cid}")
+    async def chat_get(cid: str):
+        from fastapi.responses import Response
+        raw = await asyncio.to_thread(chats().get, cid)
+        if raw is None: raise HTTPException(404, "No such chat on the Mac.")
+        return Response(content=raw, media_type="application/json")
+
+    @app.put("/api/companion/chats/{cid}")
+    async def chat_put(cid: str, request: Request):
+        code, out = await asyncio.to_thread(chats().put, cid, await request.body())
+        if code == 200: ws.audit(decision="remote_chat_synced", target=request.state.device["id"])
+        return JSONResponse(out, code)
+
+    @app.delete("/api/companion/chats/{cid}")
+    async def chat_delete(cid: str, request: Request):
+        ok = await asyncio.to_thread(chats().delete, cid)
+        if ok: ws.audit(decision="remote_chat_deleted", target=request.state.device["id"], detail={"chat": cid})
+        return {"removed": ok}
+
+    # ---- appearance (design + black tint), shared with the Mac ----
+    @app.get("/api/companion/appearance")
+    async def appearance(): return {"appearance": ws.companion.appearance}
+
+    @app.put("/api/companion/appearance")
+    async def appearance_put(request: Request):
+        try: body = await request.json()
+        except ValueError: raise HTTPException(400, "not JSON")
+        if not isinstance(body, dict) or clean_appearance(body) is None: raise HTTPException(422, "Unknown design or tint.")
+        return {"appearance": ws.companion.set_appearance({**body, "source": "phone"})}
+
     @app.post("/api/companion/chat")
     async def chat(c: ChatIn, request: Request):
         key, _, model = c.model.partition("|")
@@ -212,7 +256,20 @@ def create_companion_app(ws, tokens: TokenStore) -> FastAPI:
         except Exception: raise HTTPException(404, "That model isn't available.")
         if not getattr(prov, "local", True) and not is_cloud_key(key): raise HTTPException(409, "That provider isn't allowed from a phone.")
         if sum(len(m.images or ()) for m in c.messages) > 4: raise HTTPException(413, "At most 4 photos at a time.")
-        msgs = [ChatMessage(m.role, m.content, images_b64=tuple(m.images or ()) if m.role == "user" else ()) for m in c.messages]
+        sees = None
+        if any(m.images for m in c.messages):
+            try:
+                info = next((x for x in await prov.list_models() if x.id == model), None)
+                sees = info.capabilities.vision if info else None
+            except Exception: sees = None
+        def as_msg(m: Msg) -> ChatMessage:
+            if m.role != "user" or not m.images: return ChatMessage(m.role, m.content)
+            if sees is not False: return ChatMessage(m.role, m.content, images_b64=tuple(m.images))
+            # this model can't see pictures: give it the text the phone read from them instead (like the Mac's "Read as text")
+            note = (wrap_untrusted("photo", "Text read from the attached photo(s):\n" + m.image_text) if (m.image_text or "").strip()
+                    else f"(The user attached {len(m.images)} photo(s) that this model cannot see. Say so briefly and suggest picking a model that can see pictures.)")
+            return ChatMessage(m.role, (m.content + "\n\n" + note).strip())
+        msgs = [as_msg(m) for m in c.messages]
         if c.agent:
             studio = getattr(ws.svc, "studio", None)
             a = _safe(lambda: studio.specialists.get(c.agent)) if studio and sharing() else None
@@ -239,6 +296,26 @@ def create_companion_app(ws, tokens: TokenStore) -> FastAPI:
         return StreamingResponse(sse(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
     return app
+
+
+_ADDR_CACHE: dict = {"at": 0.0, "list": []}
+
+
+def _mac_addresses(ws) -> list[str]:
+    if time.time() - _ADDR_CACHE["at"] < 30: return _ADDR_CACHE["list"]
+    from .pairing import lan_ip_candidates, is_tailscale
+    comp = getattr(ws, "companion", None)
+    ips = _safe(lambda: list(comp._addresses()) if comp is not None and hasattr(comp, "_addresses") else lan_ip_candidates(), []) or []
+    lan = [ip for ip in ips if not is_tailscale(ip)]
+    out = lan + ([n] if (n := _safe(_local_host_name)) else []) + [ip for ip in ips if is_tailscale(ip)]
+    _ADDR_CACHE.update(at=time.time(), list=out)
+    return out
+
+
+def _local_host_name() -> str | None:
+    import subprocess, re
+    out = subprocess.run(["/usr/sbin/scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=3).stdout.strip()
+    return f"{out}.local" if out and re.fullmatch(r"[A-Za-z0-9-]{1,63}", out) else None
 
 
 def _mac_name() -> str:

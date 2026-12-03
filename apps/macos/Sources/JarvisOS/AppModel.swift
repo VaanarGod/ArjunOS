@@ -21,7 +21,7 @@ enum NavSection: String, CaseIterable, Identifiable {
     // Workspace tools, each its own sidebar entry (the old single Workspace tab bar is gone)
     case research = "Research", mail = "Mail", calendar = "Calendar", notes = "Notes", documents = "Documents"
     case compare = "Compare", cookbook = "Cookbook", meetings = "Meetings"
-    case models = "Models", tools = "MCP Servers", memory = "Memory", knowledge = "Knowledge", voice = "Voice", tasks = "Tasks"
+    case models = "Models", tools = "Connectors", memory = "Memory", knowledge = "Knowledge", voice = "Voice", tasks = "Tasks"
     // Settings is its own window (AppModel.openSettings). Coding lives in Crew (Coding mode). System lives in Settings → Diagnostics & system.
     var id: String { rawValue }
 
@@ -33,7 +33,7 @@ enum NavSection: String, CaseIterable, Identifiable {
         case .chat: "square.and.pencil"; case .crew: "person.3.sequence"; case .agents: "person.2.crop.square.stack"
         case .research: "doc.text.magnifyingglass"; case .mail: "envelope"; case .calendar: "calendar"; case .notes: "note.text"
         case .documents: "doc.richtext"; case .compare: "rectangle.split.2x1"; case .cookbook: "fork.knife"; case .meetings: "person.wave.2"
-        case .models: "cpu"; case .tools: "square.grid.2x2"
+        case .models: "cpu"; case .tools: "puzzlepiece.extension"
         case .memory: "brain"; case .voice: "waveform"; case .knowledge: "books.vertical"; case .tasks: "checklist"
         }
     }
@@ -169,6 +169,8 @@ final class AppModel {
     private(set) var selectedModelKey: String?
     var onceModelKey: String?                     // a different model for the next message only (composer → "This message only"); cleared after it is sent
     var isStreaming = false
+    var contextReports: [UUID: ContextUsage.Report] = [:]     // per chat: what the last reply's engine counted (context bar)
+    var isCompacting = false
     /// The chat whose answer is being written right now (read-only; used by the Dark design's status dots).
     var streamingConversationID: UUID? { isStreaming ? streamWorking.id : nil }
     var streamError: String?
@@ -397,7 +399,7 @@ final class AppModel {
                                                   offline: offlineMode, bundledBridgePath: Self.bundledBridgePath))
         bridgeState = await supervisor.state; client = await supervisor.client
         if case .failed = bridgeState, !SetupWizardModel.hasFinished { showSetupWizard = true }   // e.g. packages missing
-        if client != nil { routines.attach(self); routines.startNotifier(); meetings.attach(self) }
+        if client != nil { routines.attach(self); routines.startNotifier(); meetings.attach(self); PhoneSync.install(self) }
         guard client != nil else { return }
         await rescan(force: true); await refreshAll(); await refreshSettings(); await syncAssistantNameToBridge(); await refreshProfile(); await refreshMemories(); await refreshMCP(); await refreshHealth(); await refreshShell()
         pollTask?.cancel()
@@ -409,6 +411,7 @@ final class AppModel {
                 guard !Task.isCancelled, let self else { return }
                 if Date().timeIntervalSince(lastScan) >= self.scanInterval - 0.5 { lastScan = Date(); await self.rescan(force: false) }
                 await self.refreshApprovals()
+                if !self.windowIdle { self.reloadChatsFromDisk() }        // chats added or changed on a paired iPhone
                 if self.selection == .tools && !self.windowIdle { await self.refreshMCP() }
             }
         }
@@ -430,13 +433,15 @@ final class AppModel {
     func refreshAll() async {
         await refreshApprovals()
     }
-    func refreshApprovals() async { if let a = await run("Approvals", quiet: true, { try await $0.approvals() }) { approvals = a } }
+    func refreshApprovals() async { if let a = await run("Approvals", quiet: true, { try await $0.approvals() }), a != approvals { approvals = a } }
 
     /// Probe loopback engines. Models are re-listed only when something actually changed.
     func rescan(force: Bool) async {
-        if let r = await run("Scan", quiet: !force, { try await $0.scan() }) { scanLog = r.logTail }
+        if let r = await run("Scan", quiet: !force, { try await $0.scan() }), r.logTail != scanLog { scanLog = r.logTail }
         guard let p = await run("Providers", quiet: !force, { try await $0.providers() }) else { return }
-        providers = p; didFirstScan = true
+        // Assign only on change: @Observable notifies on every set, and this runs on a background poll.
+        if p != providers { providers = p }
+        if !didFirstScan { didFirstScan = true }
         let sig = p.map { "\($0.key):\($0.status):\($0.models.joined(separator: ","))" }.joined(separator: ";")
         if force || sig != lastSignature || models.isEmpty {
             lastSignature = sig
@@ -481,7 +486,8 @@ final class AppModel {
             let b64: String? = await Task<String?, Never>.detached(priority: .userInitiated) { ImageProcessor.jpegBase64(from: data) }.value
             guard let self else { return }
             guard let b64 else { self.updateDraft(id) { $0.state = .failed("This image couldn't be read.") }; return }
-            let a = Attachment(name: label, kind: "image", bytes: data.count, imageBase64: b64)
+            let seen = await ScanReader.imageOCR(data)                     // for a model that can't see pictures (same as a dropped image)
+            let a = Attachment(name: label, kind: "image", bytes: data.count, text: seen.isEmpty ? nil : seen, imageBase64: b64)
             self.updateDraft(id) { $0.attachment = a; $0.state = .ready }
         }
     }
@@ -624,18 +630,27 @@ final class AppModel {
         ChatEditing.splitModelKey(onceModelKey) ?? ChatEditing.splitModelKey(selectedModelKey)
     }
 
+    /// Whether the composer can send: some text, or at least one attachment that has been read (a picture alone is fine).
+    func canSend(_ text: String) -> Bool {
+        !isStreaming && !isReadingFiles && (!text.isEmpty || !readyAttachments.isEmpty)
+    }
+
     func send(_ text: String, extraAttachments: [Attachment] = []) {
         guard !isStreaming else { return }
         guard let parts = replyModel(), client != nil else {
             streamError = connectionHint ?? "Select a model first."; return
         }
         guard !isReadingFiles else { streamError = "Still reading your attachments — one moment."; return }
-        var userMessage = ChatMessage(role: "user", content: text)
         let attached = readyAttachments + extraAttachments
+        guard !text.isEmpty || !attached.isEmpty else { return }
+        // nothing typed: ask about what was attached, so the model has a question to answer
+        let asked = !text.isEmpty ? text : attached.allSatisfy({ $0.kind == "image" }) ? (attached.count == 1 ? "What's in this picture?" : "What's in these pictures?")
+            : "Summarise the attached file\(attached.count == 1 ? "" : "s")."
+        var userMessage = ChatMessage(role: "user", content: asked)
         if !attached.isEmpty { userMessage.attachments = attached }
         drafts.removeAll()
         current.messages.append(userMessage)
-        if current.messages.count == 1 { current.title = String(text.prefix(48)) }
+        if current.messages.count == 1 { current.title = String(asked.prefix(48)) }
         beginReply(endpoint: parts.endpoint, model: parts.model)
     }
 
@@ -691,6 +706,9 @@ final class AppModel {
                     self.lastEventAt = Date()
                     if let d = ev.delta, !d.isEmpty { let now = Date(); if firstTextAt == nil { firstTextAt = now }; lastTextAt = now; textChars += d.count }
                     if let n = ev.completionTokens { completionTokens = n }
+                    if let used = ev.contextUsed {
+                        self.contextReports[self.streamWorking.id] = .init(used: used, window: ev.contextWindow, messageCount: self.streamWorking.messages.count)
+                    }
                     if let req = ev.computerRequest { Task { await self.computer.handle(req) }; continue }      // the bridge wants the screen read, or one step done
                     let last = self.streamWorking.messages.count - 1
                     let outcome = ChatReducer.apply(ev, to: &self.streamWorking.messages[last])       // in place: no copy of the growing text per token
@@ -723,6 +741,30 @@ final class AppModel {
                 self.streamWorking.messages[self.streamWorking.messages.count - 1].content = "_This reply stopped early._"
             }
             self.finishStream()
+        }
+    }
+
+    /// Folds the earlier turns of this chat into one summary written by the model, so the context window has room again.
+    /// The latest question and its answer stay word for word; the chat is saved as compacted.
+    func compactConversation() {
+        guard !isStreaming, !isCompacting, let client else { return }
+        guard let parts = ChatEditing.splitModelKey(selectedModelKey) else { streamError = connectionHint ?? "Select a model first."; return }
+        guard let (fold, _) = ContextUsage.split(current.messages) else { streamError = "This chat is too short to compact."; return }
+        let id = current.id, before = current.messages
+        isCompacting = true; streamError = nil
+        Task { [weak self] in
+            defer { self?.isCompacting = false }
+            do {
+                let r = try await client.compactChat(endpoint: parts.endpoint, model: parts.model, messages: fold)
+                guard let self else { return }
+                guard self.current.id == id, self.current.messages == before, let (_, keep) = ContextUsage.split(before) else {
+                    self.streamError = "The chat changed while it was being compacted, so it was left as it was."; return
+                }
+                self.current.messages = [ChatMessage(role: "system", content: ContextUsage.summaryHeader + r.summary, model: parts.model)] + keep
+                self.current.updatedAt = Date()
+                self.contextReports[id] = nil
+                self.persist(self.current)
+            } catch { self?.streamError = "Couldn't compact this chat: \(error.localizedDescription)" }
         }
     }
 

@@ -51,7 +51,29 @@ public struct CompanionModel: Codable, Sendable, Equatable, Identifiable, Hashab
     public var ref: String; public var id: String; public var endpoint: String; public var local: Bool
 }
 
-public struct CompanionPing: Codable, Sendable { public var ok: Bool; public var name: String; public var device: String }
+public struct CompanionPing: Codable, Sendable {
+    public var ok: Bool; public var name: String; public var device: String
+    public var addresses: [String]?                 // every address the Mac answers on (Wi-Fi, name.local, Tailscale); older Macs omit it
+}
+
+/// Which of the Mac's addresses to try, in order. On Wi-Fi the home network comes first (fast, no VPN needed), then the
+/// Mac's .local name, then Tailscale; away from Wi-Fi, Tailscale first. Only private-network addresses are ever used.
+public enum CompanionRoutes {
+    public static func isTailscale(_ h: String) -> Bool {
+        let host = h.lowercased()
+        if host.hasSuffix(".ts.net") || host.hasPrefix("fd7a:115c:a1e0:") { return true }
+        let p = host.split(separator: ".").compactMap { Int($0) }
+        return p.count == 4 && p[0] == 100 && (64...127).contains(p[1])
+    }
+    public static func order(paired: String, known: [String], onWiFi: Bool) -> [String] {
+        var all: [String] = []
+        for h in [paired] + known where CompanionPairingInfo.isPrivateHost(h) && !all.contains(h) && h != "localhost" && !h.hasPrefix("127.") { all.append(h) }
+        let ts = all.filter(isTailscale)
+        let local = all.filter { !isTailscale($0) && $0.hasSuffix(".local") }
+        let lan = all.filter { !isTailscale($0) && !$0.hasSuffix(".local") }
+        return onWiFi ? lan + local + ts : ts + lan + local
+    }
+}
 
 public enum CompanionError: Error, LocalizedError, Equatable {
     case notPaired, unauthorized, unreachable(String), server(String)
@@ -89,19 +111,22 @@ public struct CompanionClient: Sendable {
         }
     }
 
-    func get<T: Decodable>(_ path: String, as: T.Type) async throws -> T {
+    func get<T: Decodable>(_ path: String, as: T.Type, timeout: TimeInterval = 15) async throws -> T {
         let (data, resp): (Data, URLResponse)
-        do { (data, resp) = try await session.data(for: try request(path)) } catch let e as CompanionError { throw e } catch { throw CompanionError.unreachable(error.localizedDescription) }
+        do { (data, resp) = try await session.data(for: try request(path, timeout: timeout)) } catch let e as CompanionError { throw e } catch { throw CompanionError.unreachable(error.localizedDescription) }
         try check(resp, data)
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    public func ping() async throws -> CompanionPing { try await get("/api/companion/ping", as: CompanionPing.self) }
+    public func ping(timeout: TimeInterval = 15) async throws -> CompanionPing { try await get("/api/companion/ping", as: CompanionPing.self, timeout: timeout) }
 
     struct ModelList: Decodable { var models: [CompanionModel] }
     public func models() async throws -> [CompanionModel] { try await get("/api/companion/models", as: ModelList.self).models }
 
-    struct ChatBody: Encodable { struct M: Encodable { var role: String; var content: String; var images: [String]? }; var model: String; var messages: [M]; var agent: String?; var voice: Bool? }
+    struct ChatBody: Encodable {
+        struct M: Encodable { var role: String; var content: String; var images: [String]?; var imageText: String?; enum CodingKeys: String, CodingKey { case role, content, images, imageText = "image_text" } }
+        var model: String; var messages: [M]; var agent: String?; var voice: Bool?
+    }
     public enum ChatEvent: Sendable, Equatable { case delta(String), done, error(String) }
     /// Photos per message the Mac accepts (each a JPEG, base64).
     public static let maxImages = 4
@@ -113,8 +138,11 @@ public struct CompanionClient: Sendable {
         let kept = Array(messages.filter { $0.role == "user" || $0.role == "assistant" }.suffix(40))
         let body = ChatBody(model: model, messages: kept.enumerated().map { i, m in
             // photos go with the user's message; only those in the last few turns are sent again (follow-up questions about them still work)
-            let pics = m.role == "user" && i >= kept.count - 4 ? (m.attachments ?? []).compactMap { $0.kind == "image" ? $0.imageBase64 : nil } : []
-            return .init(role: m.role, content: m.content, images: pics.isEmpty ? nil : Array(pics.prefix(Self.maxImages)))
+            let photos = m.role == "user" && i >= kept.count - 4 ? Array((m.attachments ?? []).filter { $0.kind == "image" && $0.imageBase64 != nil }.prefix(Self.maxImages)) : []
+            // the text read from each photo on the phone goes too, for a model that can't see pictures
+            let seen = photos.compactMap { $0.text?.isEmpty == false ? $0.text : nil }.joined(separator: "\n\n")
+            return .init(role: m.role, content: m.content, images: photos.isEmpty ? nil : photos.compactMap(\.imageBase64),
+                         imageText: seen.isEmpty ? nil : String(seen.prefix(20_000)))
         }, agent: agent, voice: voice ? true : nil)
         let session = self.session
         let req: URLRequest? = try? request("/api/companion/chat", method: "POST", body: try? JSONEncoder().encode(body), timeout: 600)

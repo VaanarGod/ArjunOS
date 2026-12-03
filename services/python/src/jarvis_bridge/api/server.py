@@ -32,6 +32,7 @@ from ..tools.sandbox import ShellSandbox
 from ..tools.shell import ShellRunner
 from ..tools.files import FileCreator
 from ..tools.apple import AppleApps
+from ..routines.morning import MorningBrief
 from ..memory.store import MemoryStore
 from ..memory.semantic import SemanticSearch
 from ..downloads.manager import DownloadManager, DownloadError
@@ -42,6 +43,7 @@ from ..downloads.catalog import CATALOG as DOWNLOAD_CATALOG, recommend_vision
 from ..files.scanned import pick_vision_model, scanned_pages, transcribe as transcribe_pages
 from ..security.netguard import is_loopback_url
 from ..obsidian.service import ObsidianService
+from ..knowledge import ask as kn_ask
 from ..knowledge.schedule import KnowledgeScheduler
 from ..knowledge.service import KnowledgeError, KnowledgeService
 from ..knowledge.triage import SCHEMA as KB_SCHEMA, stream_options as kb_stream_options
@@ -220,6 +222,10 @@ class KnowledgeRunReq(BaseModel):
 class KnowledgeResetReq(BaseModel):
     delete_files: bool = False
 
+class KnowledgeAskReq(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    limit: int = Field(default=6, ge=1, le=12)
+
 class ObsConnectReq(BaseModel):
     path: str = Field(max_length=1000)
 
@@ -291,10 +297,27 @@ class RoutineScheduleIn(BaseModel):
     days: list[int] = Field(default_factory=list, max_length=7); every_minutes: int = Field(default=60, ge=5, le=10080)
 
 class RoutineReq(BaseModel):
-    kind: str = Field(pattern="^(reminder|brief|agent)$"); title: str = Field(min_length=1, max_length=120)
+    kind: str = Field(pattern="^(reminder|brief|agent|morning)$"); title: str = Field(min_length=1, max_length=120)
     agent_id: str = Field(default="", max_length=40); deliver: list[str] = Field(default_factory=list, max_length=3)
     message: str = Field(default="", max_length=2000); schedule: RoutineScheduleIn = Field(default_factory=RoutineScheduleIn)
+    place: str = Field(default="", max_length=120); sections: list[str] = Field(default_factory=list, max_length=4)
+    mail_focus: list[str] | None = Field(default=None, max_length=40); mail_skip: list[str] | None = Field(default=None, max_length=40)
+    apple_mail: bool = False; ai_summary: bool = True
     enabled: bool = True; ac_only: bool = False; min_free_mb: int = Field(default=2000, ge=256, le=65536); model: str = Field(default="", max_length=300)
+
+
+class AgendaEventIn(BaseModel):
+    title: str = Field(default="", max_length=300); start: str = Field(default="", max_length=20); end: str = Field(default="", max_length=20)
+    all_day: bool = False; location: str = Field(default="", max_length=300); calendar: str = Field(default="", max_length=120)
+
+
+class AgendaReminderIn(BaseModel):
+    title: str = Field(default="", max_length=300); due: str | None = Field(default=None, max_length=20); list: str = Field(default="", max_length=120)
+
+
+class AgendaReq(BaseModel):
+    day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    events: list[AgendaEventIn] | None = Field(default=None, max_length=60); reminders: list[AgendaReminderIn] | None = Field(default=None, max_length=60)
 
 
 class SpeakReq(BaseModel):
@@ -350,7 +373,10 @@ class Services:
         self.chat = ChatServices(self.memory, self.settings, self.search, self.mcp, self.shell, self.files, obsidian=self.obsidian, profile=self.profile, computer=self.computer, knowledge=self.knowledge,
                                  apple=AppleApps(self.policy))
         self.studio = Studio(self, state_dir, offline=offline)                  # Hermes / Dodaios features: system prompt, agents, WhatsApp, ...
-        self.routines.agent_runner, self.routines.deliver = self.studio.run_agent_routine, self.studio.deliver
+        self.routines.agent_runner, self.routines.deliver = self.studio.run_agent_routine, self.deliver_routine
+        self.morning = MorningBrief(mailbox=lambda: getattr(self.workspace, "mail", None), mcp=self.mcp, audit=lambda **kw: self.audit.record(**kw))
+        self.routines.morning_writer = self.morning.write
+        self.morning.summarizer = self.summarize_brief_mail
         self.crews: dict = {}                       # crew id -> CrewSession (one running at a time: crews share the machine's memory; the last finished one is kept for follow-up chats)
         self._agent_shells: dict = {}               # (crew id, agent id) -> ShellRunner with that agent's own private workspace
         warm_hardware()                             # read CPU/GPU facts in the background so the first memory reading is not slow
@@ -414,6 +440,40 @@ class Services:
         return read
 
     # ---- the daily brief: a LOCAL model summarises memories and recent knowledge notes ----
+    async def deliver_routine(self, routine, title: str, body: str):
+        """Where a routine's result goes besides the Mac notification: WhatsApp (Studio) and/or email to the user's own address."""
+        await self.studio.deliver(routine, title, body)
+        if "email" in (routine.deliver or []):
+            try: await self.morning.email(routine, title, body)
+            except Exception as e:
+                why = str(getattr(e, "message", None) or e)[:300]
+                self.audit.record(actor="system", decision="routine_delivered", detail={"routine": routine.id, "channel": "email", "ok": False})
+                self.routine_store.notify(routine, f"{routine.title}: email not sent", why, "reminder")
+
+    async def summarize_brief_mail(self, routine, prompt: str) -> str:
+        """The morning brief's mail summary, by a model on this Mac. No time limit; a model that wasn't already in memory is
+        loaded only for this and let go as soon as the answer is written (keep_alive 0). Skipped when memory is short."""
+        rows = await self.model_rows()                                       # local engines only
+        ref = routine.model or self.settings.value.knowledge_model
+        if ref not in rows:
+            from ..orchestration.resources import pick_worker
+            w = pick_worker(list(rows.values())); ref = w.ref if w else None
+        if not ref: raise RuntimeError("no local model is available")
+        key, _, model = ref.partition("|"); prov = self.provider_for(key)
+        if not getattr(prov, "local", False): raise RuntimeError("the brief only uses a model on this Mac")
+        loaded = {}
+        try: loaded = await prov.loaded_models() if hasattr(prov, "loaded_models") else {}
+        except Exception: pass
+        warm = model in loaded
+        if not warm:
+            from ..orchestration.resources import read_system
+            try: sm = await asyncio.to_thread(read_system)
+            except Exception: sm = None
+            if sm is not None and sm.available < routine.min_free_mb * 1024 * 1024: raise RuntimeError("not enough free memory to load the model")
+        keep = "5m" if warm else 0                                         # a model the user already had loaded stays as it was
+        text, _ = await collect_stream(prov.chat_stream(model, [ChatMessage("user", prompt)], num_predict=500, max_tokens=500, think=False, keep_alive=keep))
+        return redact_text(text)
+
     async def write_brief(self, routine) -> str:
         rows = await self.model_rows()                                       # local engines only
         ref = routine.model or self.settings.value.knowledge_model
@@ -671,7 +731,7 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
         last_user = next((m.content for m in reversed(r.messages) if m.role == "user"), "")
         cu = svc.computer; cfg_ = svc.settings.value
         wants_cu = bool(r.computer) or bool(cfg_.computer_auto_start and computer_intent(last_user, desktop_ok=cu.available("desktop"), browser_ok=cu.available("browser")))
-        if any(a.image_b64 for m in r.messages for a in m.attachments) or wants_cu:
+        if any(a.image_b64 or a.page_images for m in r.messages for a in m.attachments) or wants_cu:
             try:
                 info = next((x for x in await prov.list_models() if x.id == r.model), None)
                 supports_vision = info.capabilities.vision if info else None
@@ -714,6 +774,27 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
         room = max(0, int((window - REPLY_TOKENS - OVERHEAD_TOKENS) * CHARS_PER_TOKEN)) if window else None
         return {"model": model, "context_length": ctx_len, "cap": cfg_.context_max_tokens, "window": window, "num_ctx": num_ctx, "room_chars": room,
                 "all_sources": full.as_event()}
+
+    # ---- compact: the model summarises earlier turns so the chat fits the context window again ----
+    @app.post(v + "/chat/compact")
+    async def chat_compact(r: ChatReq):
+        prov = svc.provider_for(r.endpoint)
+        if not prov.local and svc.offline: raise HTTPException(409, "offline mode is on; remote providers are disabled")
+        if not prov.local and not svc.workspace.is_cloud(r.endpoint) and not svc.studio.is_cli(r.endpoint): raise HTTPException(409, "remote provider requires explicit per-request approval")
+        from ..chat.compact import compact as compact_chat
+        from ..chat.budget import CHARS_PER_TOKEN, REPLY_TOKENS, OVERHEAD_TOKENS
+        cfg_ = svc.settings.value
+        window, num_ctx = effective_window(await svc.model_context(prov, r.endpoint, r.model), cfg_.context_max_tokens, engine_sets_window=isinstance(prov, OllamaProvider))
+        opts = {"temperature": 0.2, "think": False, "num_predict": 1200, "max_tokens": 1200}
+        if num_ctx: opts["num_ctx"] = num_ctx
+        room = int((window - REPLY_TOKENS - OVERHEAD_TOKENS) * CHARS_PER_TOKEN) if window else None
+        msgs = [ChatMessage(m.role, m.content) for m in r.messages]
+        def stream(model, messages, **extra): return prov.chat_stream(model, messages, **{**opts, **extra})
+        try: summary = await compact_chat(stream, r.model, msgs, input_chars=room, timeout=170)   # under the app's 180 s request timeout
+        except ValueError as e: raise HTTPException(422, str(e))
+        except asyncio.TimeoutError: raise HTTPException(504, "the model took too long to write the summary")
+        except ProviderError as e: raise HTTPException(502, e.as_dict().get("message") or "the model could not write the summary")
+        return {"summary": summary, "chars_before": sum(len(m.content) for m in msgs), "chars_after": len(summary)}
 
     # ---- computer use: the app answers what the bridge asked it to do ----
     @app.post(v + "/computer/requests/{rid}/result")
@@ -834,6 +915,12 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
         except RoutineError as e: raise _rt(e)
         svc.audit.record(actor="user", decision="routine_created", detail={"routine": rt.id, "kind": rt.kind, "schedule": rt.schedule.type})
         return rt.as_dict()
+
+    @app.put(v + "/routines/agenda")
+    async def routines_agenda(a: AgendaReq):
+        """The app's view of today's calendar and reminders (Work → Calendar's EventKit store), for the morning brief. Kept in memory only."""
+        svc.morning.set_agenda(a.model_dump())
+        return {"ok": True}
 
     @app.put(v + "/routines/{rid}")
     async def routines_update(rid: str, r: RoutineReq):
@@ -1089,6 +1176,22 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
     @app.get(v + "/knowledge/status")
     async def knowledge_status(): return kn.status()
 
+    @app.get(v + "/knowledge/activity")
+    async def knowledge_activity(limit: int = 500, status: str | None = None):
+        """Which items the runs kept, skipped or left out, and why. Describes items (source, chat or file name, date); never their content."""
+        limit = max(1, min(int(limit), 3000))
+        return {"entries": await asyncio.to_thread(kn.activity.entries, limit, status), "counts": await asyncio.to_thread(kn.activity.counts)}
+
+    @app.post(v + "/knowledge/activity/{entry_id}/keep")
+    async def knowledge_activity_keep(entry_id: str):
+        try: return await kn.keep_anyway(entry_id)
+        except KnowledgeError as e: _kn_err(e)
+
+    @app.post(v + "/knowledge/activity/clear")
+    async def knowledge_activity_clear():
+        kn.activity.clear(); svc.audit.record(actor="user", decision="knowledge_activity_clear", detail={})
+        return {"cleared": True}
+
     @app.get(v + "/knowledge/sources/check")
     async def knowledge_check(): return {"sources": await asyncio.to_thread(kn.check_sources)}
 
@@ -1167,6 +1270,12 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
     @app.get(v + "/knowledge/search")
     async def knowledge_search(q: str, limit: int = 6):
         return {"results": await asyncio.to_thread(kn.search, q, max(1, min(limit, 20)))}
+
+    @app.post(v + "/knowledge/ask")
+    async def knowledge_ask(r: KnowledgeAskReq):
+        """Ask your Knowledge: an answer written by the local knowledge model from the matching notes (knowledge base + Obsidian vault), with numbered sources."""
+        found = await asyncio.to_thread(kn_ask.gather, r.question, knowledge=kn, obsidian=svc.obsidian, limit=r.limit)
+        return await kn_ask.ask(r.question, knowledge=kn, obsidian=svc.obsidian, generate_factory=svc.knowledge_generate, limit=r.limit, found=found)
 
     # ---- the 3D knowledge map: read-only views of the knowledge folder (nothing here writes a file or reads a message) ----
     @app.get(v + "/knowledge/graph")

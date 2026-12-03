@@ -7,9 +7,21 @@ import asyncio
 from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from ...inference.base import ChatMessage, collect, task_opts
+from ...inference.base import ChatMessage, ProviderError, collect, task_opts
 from ..cloud.presets import is_cloud_key
 from .mailbox import MailError
+
+BUSY_STATUS = (429, 502, 503, 504)
+BUSY_RETRIES = (2.0, 6.0)                                 # seconds before the 2nd and 3rd try
+
+
+def _provider_text(e: ProviderError) -> str:
+    """What a failed model call means, in words, instead of a bare 500."""
+    if e.status in (503, 529): return "The model's server is busy right now (HTTP 503). It was tried 3 times; try again in a minute or pick another model."
+    if e.status == 429: return "The model's server says too many requests (HTTP 429). Wait a minute, or pick another model."
+    if e.status in (401, 403): return "The model's server refused the key (HTTP %d). Check it in Settings → Cloud models." % e.status
+    if e.status == 404: return "The model's server doesn't know this model (HTTP 404). Pick another model."
+    return f"The model failed: {e}"
 
 REF = r"^[^|]{1,200}\|[^|]{1,300}$"
 HOST = r"^[A-Za-z0-9.-]{1,253}$"
@@ -76,14 +88,23 @@ def router(ws) -> APIRouter:
 
         async def call(messages, *, temperature=0.3, max_tokens=1024, timeout=150):
             msgs = [ChatMessage(m["role"], str(m.get("content") or "")) for m in messages]
-            text, last = await asyncio.wait_for(collect(prov.chat_stream(model, msgs, **task_opts(max_tokens, temperature=temperature))), timeout)
-            if getattr(last, "error", None) and not text: raise RuntimeError(str(last.error))
-            return text
+            for wait in (*BUSY_RETRIES, None):                # a busy hosted model (HTTP 429/503) is asked again a few seconds later
+                try:
+                    text, last = await asyncio.wait_for(collect(prov.chat_stream(model, msgs, **task_opts(max_tokens, temperature=temperature))), timeout)
+                except ProviderError as e:
+                    if wait is None or e.status not in BUSY_STATUS: raise
+                    await asyncio.sleep(wait); continue
+                err = getattr(last, "error", None)
+                if err and not text:
+                    if wait is not None and getattr(err, "status", None) in BUSY_STATUS: await asyncio.sleep(wait); continue
+                    raise RuntimeError(str(getattr(err, "message", None) or err))
+                return text
         return call
 
     async def model_call(coro):
         try: return await coro
         except HTTPException: raise
+        except ProviderError as e: raise HTTPException(502, _provider_text(e)) from None
         except (asyncio.TimeoutError, RuntimeError) as e: raise HTTPException(502, f"The model didn't answer: {e}" if str(e) else "The model didn't answer in time. It may still be loading: try again in a moment, or pick a smaller model.")
 
     @r.get("/v1/mail/account")

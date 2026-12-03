@@ -30,9 +30,15 @@ struct EventDraft: Equatable {
     var calendarID: String?
 }
 
+/// EventKit results handed from the background load to the main actor (read-only there).
+private struct EventLoad: @unchecked Sendable { let calendars: [EKCalendar]; let sources: [String]; let events: [EKEvent] }
+
 @MainActor @Observable
 final class CalendarModel {
-    let store = EKEventStore()
+    /// One store for the app: creating an EKEventStore is slow, and the page used to make a new one on every visit.
+    static let sharedStore = EKEventStore()
+    let store = CalendarModel.sharedStore
+    @ObservationIgnored private var loadGeneration = 0
     var eventsAccess = false
     var remindersAccess = false
     var asked = false
@@ -45,6 +51,8 @@ final class CalendarModel {
     var editing: EKEvent?                       // the event the editor is changing (nil = a new event)
     var reminders: [EKReminder] = []
     var calendars: [EKCalendar] = []
+    /// The accounts whose calendars are read ("iCloud", "Exchange", …), shown under the month so a missing one is easy to spot.
+    var sourceNames: [String] = []
     var quick = ""
     var modelRef: String?
     var draft: EventDraft?
@@ -87,10 +95,21 @@ final class CalendarModel {
         let start = gridStart
         let end = cal.date(byAdding: .day, value: 42, to: start)!
         if eventsAccess {
-            calendars = store.calendars(for: .event).filter(\.allowsContentModifications)
-            events = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil)).sorted { $0.startDate < $1.startDate }
-        } else { events = [] }
-        rebuildCells()
+            // EventKit reads (source refresh, calendars, six weeks of events) run off the main thread; only the newest load is applied.
+            loadGeneration &+= 1
+            let gen = loadGeneration, store = store
+            Task { [weak self] in
+                let loaded = await Task.detached(priority: .userInitiated) { () -> EventLoad in
+                    store.refreshSourcesIfNecessary()          // picks up accounts added since launch (e.g. a school Exchange account)
+                    let all = store.calendars(for: .event)
+                    let evs = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil)).sorted { $0.startDate < $1.startDate }
+                    return EventLoad(calendars: all.filter(\.allowsContentModifications), sources: Array(Set(all.map { $0.source.title })).sorted(), events: evs)
+                }.value
+                guard let self, gen == self.loadGeneration else { return }
+                self.calendars = loaded.calendars; self.sourceNames = loaded.sources; self.events = loaded.events
+                self.rebuildCells()
+            }
+        } else { events = []; rebuildCells() }
         if remindersAccess {
             store.fetchReminders(matching: store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)) { rs in
                 let sorted = (rs ?? []).sorted { a, b in
@@ -283,6 +302,11 @@ struct CalendarTab: View {
                     Button("Add") { cm.quickAdd(model) }.buttonStyle(GlassButtonStyle(prominent: true)).disabled(cm.quick.count < 2 || cm.busy || !cm.eventsAccess)
                     Button { cm.newEvent() } label: { Image(systemName: "plus") }.buttonStyle(GlassButtonStyle()).help("New event on the selected day").disabled(!cm.eventsAccess)
                     if cm.busy { ProgressView().controlSize(.small) }
+                }
+                if cm.eventsAccess, !cm.sourceNames.isEmpty {
+                    Text("Calendars from: " + cm.sourceNames.joined(separator: ", "))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .help("A school or work account missing here? Turn on Calendars for it in System Settings → Internet Accounts.")
                 }
                 if let q = cm.question { SettingStatus(text: q, kind: .info) }
                 if let e = cm.error { SettingStatus(text: e, kind: .bad) }
