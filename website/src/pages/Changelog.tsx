@@ -4,6 +4,17 @@ import { Link } from 'react-router-dom'
 import { GitBranch, CheckCircle2, Clock } from 'lucide-react'
 import { APP_VERSION, REPO_URL, RELEASES_URL } from '../data/content'
 
+const released030 = [
+  'Morning brief by email: calendar, reminders, unread mail and weather with a local AI summary',
+  'Knowledge → Ask with clickable sources, and an activity log of what scans kept or skipped',
+  'Meeting follow-ups into Reminders; whole meetings transcribed',
+  'Context bar in the composer and Compact conversation',
+  'Connectors page: MCP servers, plugins and skills, with suggestions from the apps you use',
+  'iPhone: chats sync both ways, photos from chat, same look as the Mac',
+  'Floating assistant as a pet, a notch-style island, or both; True Black tint for the Dark design',
+  'Performance pass: no more wake-phrase loop on the main thread, lighter page switches, Calendar loads in the background, a bridge freeze fixed',
+]
+
 const released020 = [
   'First-launch setup wizard: Python, Ollama and Qwen3.5 2B, optional voice, assistant naming, resume and a final check',
   'Run setup again from Settings → Diagnostics',
@@ -88,7 +99,7 @@ export default function Changelog() {
                   <CheckCircle2 size={15} className="text-cyan" /> New in {APP_VERSION}
                 </div>
                 <ul className="mb-4 space-y-2 text-sm text-gray-300">
-                  {released020.map((item) => (
+                  {released030.map((item) => (
                     <li key={item} className="flex items-start gap-2">
                       <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
                       {item}
@@ -96,6 +107,17 @@ export default function Changelog() {
                   ))}
                 </ul>
                 <Link to="/whats-new" className="mb-8 inline-block text-sm font-semibold text-cyan hover:text-ice">Read what's new →</Link>
+                <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
+                  <CheckCircle2 size={15} className="text-gray-500" /> In 0.2.0
+                </div>
+                <ul className="mb-8 space-y-2 text-sm text-gray-400">
+                  {released020.map((item) => (
+                    <li key={item} className="flex items-start gap-2">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
                 <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
                   <CheckCircle2 size={15} className="text-gray-500" /> Already in 0.1
                 </div>

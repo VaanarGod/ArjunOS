@@ -25,10 +25,10 @@ export const features = [
   { id: 'web-search', title: 'Web search', description: 'DuckDuckGo, no key required. Asks permission first; only a short query is ever sent.', status: 'Implemented', icon: 'Search' },
   { id: 'memory', title: 'Memory', description: 'Say "remember …". Notes live in local SQLite (FTS5), are all listed when you open the screen, can be undone, and never store secrets.', status: 'Implemented', icon: 'Database' },
   { id: 'profile', title: 'Profile', description: 'Tell it what to call you, set how you like answers, and write your own standing instructions.', status: 'Implemented', icon: 'UserRound' },
-  { id: 'mcp', title: 'MCP tools', description: 'Connect Model Context Protocol servers with one JSON file per server.', status: 'Implemented', icon: 'Plug' },
+  { id: 'mcp', title: 'MCP tools', description: 'The Connectors page: MCP servers, plugins and skills in one place, with suggestions based on the apps you use (counted on your Mac). Servers start on first use.', status: 'Implemented', icon: 'Plug' },
   { id: 'files', title: 'Any file', description: 'Attach a file, or just write its path in a message. Reads PDF, Word, Excel, PowerPoint, SQLite, archives, images.', status: 'Implemented', icon: 'FileText' },
   { id: 'obsidian', title: 'Obsidian', description: 'Connect a vault so the model can search it and add notes to its own folder.', status: 'Implemented', icon: 'BookOpen' },
-  { id: 'floating', title: 'Floating assistant', description: 'A pet and mini chat above your other windows, opened with a global shortcut. Sharp at any size, placed with a position picker, and the mini chat follows your Appearance.', status: 'Implemented', icon: 'Sparkles' },
+  { id: 'floating', title: 'Floating assistant', description: 'A pet, a notch-style island, or both, with a mini chat above your other windows on a global shortcut. The chat tucks under the island and follows your Appearance.', status: 'Implemented', icon: 'Sparkles' },
   { id: 'terminal', title: 'Sandboxed terminal', description: 'A short allow-list of commands, each run only after you approve it.', status: 'Implemented', icon: 'Terminal' },
   { id: 'create-files', title: 'Create files', description: 'Ask it to write a file and it does so in the workspace folder, never overwriting.', status: 'Implemented', icon: 'FolderPlus' },
   { id: 'rich-answers', title: 'Rich answers', description: 'Markdown, tables, code with Copy, and math (KaTeX), all rendered offline.', status: 'Implemented', icon: 'Palette' },
@@ -41,7 +41,7 @@ export const features = [
   { id: 'marketplace', title: 'Marketplace & import', description: 'Install community skills, agents and MCP plugins after a full preview, and bring over settings from Claude Code, Codex, Cursor, OpenClaw and Hermes.', status: 'Implemented', icon: 'Store' },
   { id: 'search-chats', title: 'Search every chat', description: 'Full-text search across all past conversations with an optional local summary, and export for your own fine-tuning.', status: 'Implemented', icon: 'History' },
   { id: 'whatsapp', title: 'WhatsApp', description: 'Chat with ArjunOS from WhatsApp with the same memory: QR pairing, only your own numbers, risky actions still approved on the Mac. Off by default.', status: 'Implemented', icon: 'MessageCircle' },
-  { id: 'iphone', title: 'iPhone app', description: 'A native iPhone companion: chats, model picker and voice messages, talking to your Mac over Wi-Fi or Tailscale. No cloud.', status: 'Implemented', icon: 'Smartphone' },
+  { id: 'iphone', title: 'iPhone app', description: 'A native iPhone companion: chats that sync both ways with the Mac, photos, voice in the Mac\'s Jarvis voice, and the same look as your Mac. Over Wi-Fi or Tailscale, no cloud.', status: 'Implemented', icon: 'Smartphone' },
   { id: 'subscriptions', title: 'Your subscriptions', description: 'Use the Claude Code or Codex app you are already signed in to as a model; their login is never read.', status: 'Implemented', icon: 'KeyRound' },
   { id: 'backends', title: 'Docker & SSH', description: 'Run approved commands in a locked-down Docker container or on another computer, and let the model run one approved multi-tool script.', status: 'Implemented', icon: 'Container' },
   { id: 'setup-wizard', title: 'Setup wizard', description: 'First launch installs Python, Ollama and a small model, optional voice, and names your assistant. Resumes after a quit; run it again from Diagnostics.', status: 'Implemented', icon: 'Wand2' },
@@ -49,6 +49,10 @@ export const features = [
   { id: 'calendar-notes', title: 'Calendar & Apple Notes', description: 'Add events, list what is on, and create, add to or read notes from chat. Works on small models without tool calling.', status: 'Implemented', icon: 'BookOpen' },
   { id: 'youtube', title: 'YouTube transcripts', description: 'Paste a link and the transcript is attached to your message. Asks once before contacting YouTube.', status: 'Implemented', icon: 'Globe' },
   { id: 'doc-pane', title: 'Doc pane', description: 'A document beside the chat that you and the model write together. Opens .md, .txt, .docx and .rtf and saves Word files back in place.', status: 'Implemented', icon: 'FileText' },
+  { id: 'knowledge', title: 'Personal knowledge', description: 'Your messages, Apple Notes, folders and (if you allow it) Photos, sorted into topics on your Mac. Ask a question and get an answer with clickable sources, and see what was kept or skipped and why.', status: 'Implemented', icon: 'Database' },
+  { id: 'meetings', title: 'Meetings', description: 'Notices calls (off by default), transcribes the whole meeting on your Mac, writes notes with a local model and turns ticked action items into Reminders.', status: 'Implemented', icon: 'Mic' },
+  { id: 'morning-brief', title: 'Morning brief', description: 'An email each morning with today\'s calendar, reminders, unread mail and the weather, summed up by a local model.', status: 'Implemented', icon: 'History' },
+  { id: 'context-bar', title: 'Context bar', description: 'See how much of the model\'s context window a chat uses, and compact earlier turns into a short summary when it fills up.', status: 'Implemented', icon: 'MessageSquare' },
   { id: 'security', title: 'Local-first security', description: 'Loopback only, per-launch bearer token, one approval per action.', status: 'Design principle', icon: 'Shield' },
 ] as const
 
@@ -92,6 +96,59 @@ export const integrations = [
 
 /** What's new in 0.2.0. Drawn from CHANGELOG.md; keep the two in step. */
 export const whatsNew = [
+  {
+    id: 'brief',
+    title: 'Your morning, in one email',
+    icon: 'History',
+    summary: 'A morning brief routine sends you the day at a glance.',
+    points: [
+      'Today\'s calendar and reminders, unread mail (Apple Mail accounts too) and the weather for your town.',
+      'A short summary written by a local model; promotional and mass mail are left out.',
+      'Set it up in Routines; it arrives at the Mail account\'s own address.',
+    ],
+  },
+  {
+    id: 'knowledge',
+    title: 'Ask your knowledge',
+    icon: 'Sparkles',
+    summary: 'Answers from your own notes and messages, with sources you can click.',
+    points: [
+      'Knowledge → Ask answers only from your knowledge base and Obsidian vault.',
+      'An activity log shows what each scan kept or skipped and why, never the message text, with "Keep it anyway".',
+      'Meetings are transcribed start to finish, and ticked action items go to Reminders.',
+    ],
+  },
+  {
+    id: 'chat030',
+    title: 'Room to keep talking',
+    icon: 'MessageSquare',
+    summary: 'A context bar in the composer shows how full the model\'s memory of the chat is.',
+    points: [
+      'Compact conversation folds earlier turns into a short summary and keeps your latest question and answer.',
+      'Connectors brings MCP servers, plugins and skills onto one page, with suggestions from the apps you use.',
+    ],
+  },
+  {
+    id: 'phone030',
+    title: 'iPhone and Mac in step',
+    icon: 'Mic',
+    summary: 'Chats sync both ways, and the phone follows the Mac\'s look.',
+    points: [
+      'Send photos from the phone\'s chat screen; models that can\'t see get the text read instead.',
+      'The floating assistant can be a pet, a notch-style island, or both.',
+    ],
+  },
+  {
+    id: 'speed030',
+    title: 'Faster everywhere',
+    icon: 'Shield',
+    summary: 'A profiling pass found and fixed what made pages lag.',
+    points: [
+      'The wake phrase no longer keeps the app busy: idle, the app now spends about 90% of its time waiting instead of 0%.',
+      'Settings, page switches and the Calendar respond quicker; lists load as you scroll and decorations pause in the background.',
+      'A bridge freeze caused by some repeating notes is fixed.',
+    ],
+  },
   {
     id: 'setup',
     title: 'Set up in a few clicks',

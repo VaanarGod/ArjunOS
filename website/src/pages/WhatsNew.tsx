@@ -19,8 +19,8 @@ export default function WhatsNew() {
               ArjunOS {APP_VERSION}
             </h1>
             <p className="mt-5 text-gray-400">
-              A first-launch setup wizard, clearer chat, updates from inside the app, permissions that survive
-              reinstalls, and a faster, sharper floating pet. Everything still runs on your Mac.
+              A morning brief by email, answers from your own knowledge with sources, meeting follow-ups, a context
+              bar, Connectors, an iPhone that stays in sync, and a much faster app. Everything still runs on your Mac.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <a href={DOWNLOAD_URL} className="inline-flex items-center gap-2 rounded-xl bg-cyan px-5 py-2.5 text-sm font-semibold text-void hover:bg-ice">
