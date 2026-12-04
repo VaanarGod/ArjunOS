@@ -153,6 +153,15 @@ Last runs: Python 1,412 passed (the known AddressBook failure deselected), Swift
 | Personas | Removed | Sidebar entry, `PersonasTab.swift`, `/v1/personas*`, the active persona and SOUL.md import are gone; `PersonaStore` stays only for built-in group-chat voices. |
 | Sidebars | Fixed | Classic: one chevron on Work/More (`SidebarFold`), no Voice "soon" badge. Dark: no Browser row under Work. |
 
+## 0.3.1 (2026-12-03)
+
+| Fix | Status | Where / notes |
+|---|---|---|
+| Morning brief email retry | Fixed; tested | `routines/morning.py` retries an unreachable server after 30 s / 2 min / 5 min; `workspace/mail/mailbox.py` falls back SSL 465 <-> STARTTLS 587 with a 45 s timeout; `api/server.py` sends in the background. Tests: `test_morning_brief.py`. |
+| Contacts crash in iMessage picker | Fixed | `knowledge/contacts.py` skips AddressBook folders macOS blocks (no Full Disk Access). |
+| Personal questions sent to web search | Fixed; tested | `tools/websearch.py` `_PERSONAL` keeps "my calendar/notes/mail…" and "am I free" local. Tests: `test_websearch.py`. |
+| Recent notes lookup | Fixed; tested | `tools/apple.py` `recent_notes` lists the newest Apple Notes for "my N most recent notes". Tests: `test_apple_tools.py`. |
+
 ## 0.3.0 (2026-12-02)
 
 | Feature | Status | Where / notes |

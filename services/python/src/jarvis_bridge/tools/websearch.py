@@ -149,6 +149,11 @@ _EXPLICIT = re.compile(
 _TIME_SENSITIVE = re.compile(
     r"\b(latest|newest|most recent|current(?:ly)?|today(?:'s)?|tonight|right now|this (?:week|month|year|weekend)|yesterday|"
     r"breaking|news|headlines|weather|forecast|stock price|share price|exchange rate|who won|final score|release date)\b", re.I)
+# the user's own data (Calendar, Notes, Mail, messages...): answered by local tools, never sent to a search engine automatically
+_PERSONAL = re.compile(
+    r"\b(?:my|our)\s+(?:[\w'-]+\s+){0,4}?(?:calendar|schedule|agenda|events?|meetings?|appointments?|notes?|reminders?|to-?dos?|tasks?|"
+    r"mail|e-?mails?|inbox|messages?|texts?|imessages?|whatsapp|chats?|photos?|files?|documents?|docs|knowledge|vault|contacts?|memor(?:y|ies))\b"
+    r"|\bam i (?:free|busy)\b", re.I)
 _LEAD_STRIP = re.compile(
     r"^(?:(?:please|pls|can you|could you|would you|go|and|then|just)\s+)*"
     r"(?:search(?:\s+(?:the\s+)?(?:web|internet|online|net))?(?:\s+(?:for|up|about|on))?\s*:?|look\s*up|google|duckduckgo|ddg)\s*", re.I)
@@ -170,6 +175,7 @@ def decide(prompt: str, mode: str, *, year: int | None = None) -> SearchDecision
     if _EXPLICIT.search(prompt): return SearchDecision(True, derive_query(prompt), "keyword")
     if mode == "auto":
         y = year or datetime.date.today().year
+        if _PERSONAL.search(prompt): return SearchDecision(False)
         if _TIME_SENSITIVE.search(prompt) or any(int(m) >= y - 1 for m in re.findall(r"\b(20[2-9]\d)\b", prompt)):
             return SearchDecision(True, derive_query(prompt), "auto")
     return SearchDecision(False)

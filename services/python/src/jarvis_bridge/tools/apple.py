@@ -441,6 +441,20 @@ FIND_NOTES = '''on run argv
   end tell
   return out
 end run'''
+RECENT_NOTES = '''on run argv
+  set k to (item 1 of argv) as integer
+  set out to ""
+  tell application "Notes"
+    set ns to every note of default account
+    set c to count of ns
+    if c < k then set k to c
+    repeat with i from 1 to k
+      set n to item i of ns
+      set out to out & "@@NOTE@@" & (name of n) & linefeed & (plaintext of n) & linefeed
+    end repeat
+  end tell
+  return out
+end run'''
 APPEND_NOTE = '''on run argv
   set q to item 1 of argv
   tell application "Notes"
@@ -538,6 +552,11 @@ class AppleApps:
         raw = await self._call(FIND_NOTES, [query], "Notes")
         return [{"title": b.split("\n", 1)[0], "text": (b.split("\n", 1) + [""])[1].strip()} for b in raw.split("@@NOTE@@") if b.strip()]
 
+    async def recent_notes(self, count: int = 5) -> list:
+        """The newest notes first (Notes lists them by last change)."""
+        raw = await self._call(RECENT_NOTES, [str(max(1, min(count, 10)))], "Notes")
+        return [{"title": b.split("\n", 1)[0], "text": (b.split("\n", 1) + [""])[1].strip()} for b in raw.split("@@NOTE@@") if b.strip()]
+
 
 # ------------------------------------------------------------------ one chat request, start to finish
 @dataclass
@@ -605,11 +624,29 @@ async def handle(apps: AppleApps, stream, model: str, kind: str, text: str, prev
         q = _s(form.get("search"), 60)
         m = re.search(r"\b(?:my|the)\s+([^.?!\n]{1,40}?)\s+notes?\b", text, re.I)
         if m and m.group(1).lower() not in ("apple", "latest", "last", "recent", "all"): q = m.group(1).strip()
+        if _RECENT_NOTES.search(text) and not [w for w in re.findall(r"[a-z]+", q.lower()) if w not in _GENERIC_NOTE_WORDS]:
+            n = _count_in(text)                                   # "my three most recent notes": list the newest, don't search for those words
+            hits = await apps.recent_notes(n)
+            data = (f"The user's {len(hits)} most recent Apple Notes, newest first:\n\n" + "\n\n".join(f"## {h['title']}\n{h['text'][:1500]}" for h in hits)) if hits else "Apple Notes has no notes."
+            return Result("", {"name": "apple_notes", "args": {"read": "recent", "count": len(hits)}, "status": "done"}, data)
         hits = await apps.find_notes(q) if q else []
         data = (f"Apple Notes matching \"{q}\":\n\n" + "\n\n".join(f"## {h['title']}\n{h['text'][:3000]}" for h in hits)) if hits else f"No Apple Notes match \"{q}\"."
         return Result("", {"name": "apple_notes", "args": {"read": q, "count": len(hits)}, "status": "done"}, data)
     raise AppleError("unknown request")
 
+
+
+_RECENT_NOTES = re.compile(r"\b(?:recent|latest|last|newest|new)\b", re.I)
+_GENERIC_NOTE_WORDS = {"apple", "notes", "note", "recent", "latest", "last", "newest", "new", "most", "my", "the", "all", "titles", "title", "of", "few",
+                       "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "couple", "several", "some", "a"}
+_NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "couple": 2}
+
+
+def _count_in(text: str, default: int = 5) -> int:
+    m = re.search(r"\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|couple)\b", text, re.I)
+    if not m: return default
+    w = m.group(1).lower()
+    return max(1, min(10, int(w) if w.isdigit() else _NUMBER_WORDS[w]))
 
 
 TAG_LINES = ("<calendar>what the user wants, in their words</calendar> — add an event to the user's Calendar, or read what is on it.\n"

@@ -44,10 +44,16 @@ def load_map(root: str | Path | None = None) -> dict:
     """One pass over every AddressBook store on this Mac (the root store plus one per synced account) -> {key: name}."""
     ab = Path(root) if root else Path.home() / "Library" / "Application Support" / "AddressBook"
     stores = [ab / "AddressBook-v22.abcddb"]
-    src = ab / "Sources"
-    if src.is_dir():
-        stores += [p / "AddressBook-v22.abcddb" for p in sorted(src.iterdir()) if p.is_dir()]
+    try:                                                               # macOS may block the folder (no Full Disk Access): names are optional
+        src = ab / "Sources"
+        if src.is_dir():
+            stores += [p / "AddressBook-v22.abcddb" for p in sorted(src.iterdir()) if p.is_dir()]
+    except OSError:
+        pass
     names: dict = {}
     for s in stores:
-        if s.exists(): _merge(s, names)
+        try:
+            if s.exists(): _merge(s, names)
+        except OSError:
+            continue
     return names

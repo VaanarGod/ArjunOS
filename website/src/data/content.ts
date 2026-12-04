@@ -1,5 +1,5 @@
 export const APP_NAME = 'ArjunOS'
-export const APP_VERSION = '0.3.0'
+export const APP_VERSION = '0.3.1'
 export const APP_STATUS = 'Early build'
 export const MIN_MACOS = 'macOS 14 (Sonoma) or later'
 export const LICENSE = 'Apache-2.0'

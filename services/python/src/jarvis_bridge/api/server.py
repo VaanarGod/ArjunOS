@@ -444,11 +444,14 @@ class Services:
         """Where a routine's result goes besides the Mac notification: WhatsApp (Studio) and/or email to the user's own address."""
         await self.studio.deliver(routine, title, body)
         if "email" in (routine.deliver or []):
-            try: await self.morning.email(routine, title, body)
-            except Exception as e:
-                why = str(getattr(e, "message", None) or e)[:300]
-                self.audit.record(actor="system", decision="routine_delivered", detail={"routine": routine.id, "channel": "email", "ok": False})
-                self.routine_store.notify(routine, f"{routine.title}: email not sent", why, "reminder")
+            async def send():
+                try: await self.morning.email(routine, title, body)
+                except Exception as e:
+                    why = str(getattr(e, "message", None) or e)[:300]
+                    self.audit.record(actor="system", decision="routine_delivered", detail={"routine": routine.id, "channel": "email", "ok": False})
+                    self.routine_store.notify(routine, f"{routine.title}: email not sent", why, "reminder")
+            t = asyncio.get_running_loop().create_task(send())          # retries can take minutes; the brief itself is already saved
+            self._email_tasks = getattr(self, "_email_tasks", set()); self._email_tasks.add(t); t.add_done_callback(self._email_tasks.discard)
 
     async def summarize_brief_mail(self, routine, prompt: str) -> str:
         """The morning brief's mail summary, by a model on this Mac. No time limit; a model that wasn't already in memory is

@@ -18,6 +18,9 @@ PREVIEW_BYTES = 24_576          # headers + the start of the body: enough for a 
 LIST_TTL = 60                   # seconds a fetched inbox list is reused (tab switches, triage right after a refresh)
 
 
+SMTP_TIMEOUT = 45                     # seconds for each connect / TLS handshake / reply
+
+
 class MailError(Exception):
     def __init__(self, status: int, message: str):
         super().__init__(message); self.status = status
@@ -204,16 +207,32 @@ class Mailbox:
             return {"saved": True, "folder": folder}
         finally: self._close(conn)
 
+    def _smtp_open(self, c: dict):
+        """Connect and secure the SMTP connection. A connection or TLS handshake that fails or stalls is tried once more the other
+        standard way (SSL on 465 <-> STARTTLS on 587): a network that blocks or stalls one port often lets the other through.
+        Raises MailError 503 (nothing was sent)."""
+        if self._smtp_factory: return self._smtp_factory(c)
+        def ssl_mode(port): return smtplib.SMTP_SSL(c["smtp_host"], port, context=ssl.create_default_context(), timeout=SMTP_TIMEOUT)
+        def tls_mode(port):
+            s = smtplib.SMTP(c["smtp_host"], port, timeout=SMTP_TIMEOUT)
+            try: s.starttls(context=ssl.create_default_context()); return s
+            except Exception: s.close(); raise
+        first = (ssl_mode, int(c.get("smtp_port") or 465)) if c.get("smtp_security") == "ssl" else (tls_mode, int(c.get("smtp_port") or 587))
+        other = (tls_mode, 587) if first[0] is ssl_mode else (ssl_mode, 465)
+        err = None
+        for how, port in (first, other):
+            try: return how(port)
+            except (smtplib.SMTPException, OSError, ssl.SSLError) as e: err = e
+        raise MailError(503, f"Couldn't reach the mail server {c['smtp_host']}: {err}")
+
     def send(self, **kw) -> dict:
         """Only reached after the user pressed Send and confirmed in the app."""
         msg = self._compose(**kw); c = self.config
         recipients = [a for _, a in email.utils.getaddresses([kw.get("to", ""), kw.get("cc", "")]) if a]
         if not recipients: raise MailError(422, "Add at least one recipient.")
         check_host(c["smtp_host"], offline=self.offline, resolver=self._resolver)
+        s = self._smtp_open(c)                                            # nothing has been sent if this fails: safe to try again
         try:
-            if self._smtp_factory: s = self._smtp_factory(c)
-            elif c.get("smtp_security") == "ssl": s = smtplib.SMTP_SSL(c["smtp_host"], int(c.get("smtp_port") or 465), context=ssl.create_default_context(), timeout=30)
-            else: s = smtplib.SMTP(c["smtp_host"], int(c.get("smtp_port") or 587), timeout=30); s.starttls(context=ssl.create_default_context())
             s.login(c["username"], self.secrets.get(KEY)); s.sendmail(msg["From"], recipients, msg.as_bytes()); s.quit()
         except smtplib.SMTPAuthenticationError as e: raise MailError(401, f"The mail server refused the login: {e.smtp_error!r}")
         except (smtplib.SMTPException, OSError, ssl.SSLError) as e: raise MailError(502, f"Sending failed: {e}")

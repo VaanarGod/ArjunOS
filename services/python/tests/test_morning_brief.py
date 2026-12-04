@@ -94,7 +94,11 @@ async def test_api_morning_routine(tmp_path):
             assert r.status_code == 201 and r.json()["place"] == "Cary" and r.json()["sections"] == ["calendar", "mail"]
             res = (await c.post(f"/v1/routines/{r.json()['id']}/run")).json()
             assert res["outcome"] == "notified" and "Standup" in res["notification"]["body"] and "Mail isn't set up" in res["notification"]["body"]
-            ns = (await c.get("/v1/routines/notifications")).json()["notifications"]
+            import asyncio
+            for _ in range(50):                                                          # the email goes out in the background
+                ns = (await c.get("/v1/routines/notifications")).json()["notifications"]
+                if any(n["title"] == "Morning brief: email not sent" for n in ns): break
+                await asyncio.sleep(0.02)
             assert any(n["title"] == "Morning brief: email not sent" for n in ns)          # mail isn't configured in the test bridge
 
 
@@ -214,3 +218,46 @@ async def test_api_summary_uses_a_local_model_and_lets_it_go(tmp_path):
             body = (await c.post(f"/v1/routines/{r['id']}/run")).json()["notification"]["body"]
             assert "In short:" in body and "Hello from mock Ollama" in body and "From people:" in body
             assert opts and opts[0]["keep_alive"] == 0                                    # unloaded as soon as the summary is written
+
+
+
+async def test_unreachable_mail_server_is_retried_but_other_failures_are_not():
+    from jarvis_bridge.workspace.mail.mailbox import MailError
+    class Flaky(FakeMailbox):
+        def __init__(self, fails, status=503): super().__init__(); self.fails, self.status, self.tries = fails, status, 0
+        def send(self, **kw):
+            self.tries += 1
+            if self.tries <= self.fails: raise MailError(self.status, "Couldn't reach the mail server smtp.gmail.com: _ssl.c:1015: The handshake operation timed out")
+            return super().send(**kw)
+    waits = []
+    async def nap(s): waits.append(s)
+    mb = Flaky(2); b = MorningBrief(mailbox=lambda: mb, clock=lambda: NOW); b._sleep = nap
+    await b.email(routine(), "Morning brief", "body")
+    assert mb.tries == 3 and len(mb.sent) == 1 and waits == [30.0, 120.0]
+    mb = Flaky(9); b = MorningBrief(mailbox=lambda: mb, clock=lambda: NOW); b._sleep = nap
+    try: await b.email(routine(), "t", "b"); assert False
+    except RuntimeError as e: assert "tried 4×" in str(e) and mb.sent == []
+    mb = Flaky(1, status=401); b = MorningBrief(mailbox=lambda: mb, clock=lambda: NOW); b._sleep = nap
+    try: await b.email(routine(), "t", "b"); assert False
+    except RuntimeError as e: assert mb.tries == 1 and "tried 1×" in str(e)                   # a refused login is not retried
+
+
+def test_smtp_handshake_timeout_falls_back_to_the_other_port(tmp_path, monkeypatch):
+    import smtplib, socket
+    from jarvis_bridge.workspace.mail import mailbox as mbx
+    calls = []
+    class SSLBox:
+        def __init__(self, host, port, **kw): calls.append(("ssl", port)); raise socket.timeout("_ssl.c:1015: The handshake operation timed out")
+    class Plain:
+        def __init__(self, host, port, **kw): calls.append(("starttls", port))
+        def starttls(self, **kw): pass
+        def close(self): pass
+    monkeypatch.setattr(smtplib, "SMTP_SSL", SSLBox); monkeypatch.setattr(smtplib, "SMTP", Plain)
+    box = mbx.Mailbox(tmp_path, {}, resolver=lambda h: ["93.184.216.34"])
+    s = box._smtp_open({"smtp_host": "smtp.gmail.com", "smtp_port": 465, "smtp_security": "ssl"})
+    assert isinstance(s, Plain) and calls == [("ssl", 465), ("starttls", 587)]
+    class Down(Plain):
+        def __init__(self, host, port, **kw): calls.append(("starttls", port)); raise OSError("network is unreachable")
+    monkeypatch.setattr(smtplib, "SMTP", Down)
+    try: box._smtp_open({"smtp_host": "smtp.gmail.com", "smtp_port": 465, "smtp_security": "ssl"}); assert False
+    except mbx.MailError as e: assert e.status == 503 and "Couldn't reach" in str(e)

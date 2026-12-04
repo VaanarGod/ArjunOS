@@ -16,6 +16,7 @@ from ..tools.apple import AppleError, _friendly, osascript
 
 SECTIONS = ("calendar", "reminders", "mail", "weather")
 SECTION_TIMEOUT = 60.0
+EMAIL_RETRY_WAITS = (30.0, 120.0, 300.0)      # a mail server that can't be reached is tried again after these many seconds
 MAIL_ROWS = 60                       # newest messages looked at for unread ones
 DEFAULT_FOCUS = ["nytimes.com", "new york times"]                    # always shown first (editable per brief)
 DEFAULT_SKIP = ["linkedin.com", "facebookmail.com", "quora.com"]     # never shown (editable per brief)
@@ -161,6 +162,7 @@ class MorningBrief:
         self.run = runner or osascript                 # AppleScript (Apple Mail accounts); replaceable in tests
         self.clock = clock or (lambda: datetime.now())
         self._audit = audit or (lambda **kw: None)
+        self._sleep = asyncio.sleep                    # replaceable in tests
         self.summarizer = None                         # async (routine, prompt) -> text: a local model sums up the important mail
         self.agenda: dict | None = None                # the app's latest {"day", "events", "reminders"} (set_agenda)
 
@@ -316,6 +318,10 @@ class MorningBrief:
         to = self.own_address()
         if to is None: raise RuntimeError("Mail isn't set up, so the morning brief couldn't be emailed (Work → Mail).")
         subject = f"{title} · {self.clock().strftime('%a %-d %b')}"
-        res = await asyncio.to_thread(self._mailbox().send, to=to, subject=subject, body=body)
+        for i, wait in enumerate((*EMAIL_RETRY_WAITS, None)):
+            try: res = await asyncio.to_thread(self._mailbox().send, to=to, subject=subject, body=body); break
+            except Exception as e:                          # only "couldn't reach the server" is retried: then nothing was sent
+                if wait is None or getattr(e, "status", None) != 503: raise RuntimeError(f"{getattr(e, 'message', None) or e} (tried {i + 1}×)") from None
+                await self._sleep(wait)
         self._audit(actor="system", decision="routine_delivered", detail={"routine": routine.id, "channel": "email", "ok": True})
         return res

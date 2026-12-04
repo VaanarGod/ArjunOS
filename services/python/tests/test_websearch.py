@@ -108,6 +108,7 @@ def test_explicit_keyword_triggers_in_every_mode_but_off(prompt, expected):
     "how does binary search work?", "explain the search algorithm used in git bisect", "write a function to search a list",
     "what is a search engine", "I did a lot of research on this", "tell me about the history of Rome",
     "refactor this code", "what's 2+2",
+    "what's on my calendar today?", "what are my three most recent Apple Notes?", "any new emails in my inbox today?", "am I free right now?",
 ])
 def test_no_false_positives_for_the_word_search_or_ordinary_questions(prompt):
     assert not decide(prompt, "auto", year=2026).search, prompt

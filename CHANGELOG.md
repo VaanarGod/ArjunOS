@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-03
+
+### Fixed
+- Morning brief email: a mail server that can't be reached is tried again (after 30 s, 2 min and 5 min), a stalled SSL/STARTTLS connection falls back to the other port, and the retries run in the background so the brief is saved right away.
+- iMessage chat picker no longer fails when macOS blocks the Contacts folder; names are simply left out.
+- Questions about your own data ("my calendar", "my notes", "am I free…") are answered by local tools and never sent to web search automatically.
+- "Show my most recent notes" lists the newest Apple Notes instead of searching for the words "recent notes".
+
 ## [0.3.0] - 2026-12-02
 
 ### Added
