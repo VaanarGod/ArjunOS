@@ -167,7 +167,7 @@ async def test_messages_reach_a_working_agent_at_its_next_step():
 async def test_messages_to_the_boss_reach_the_final_answer():
     m = Machine(32, 28); seen = []
     class T(Team):
-        async def llm(self, ref, msgs):
+        async def llm(self, ref, msgs, **kw):
             if "Workers have finished" in msgs[0].content: seen.append(msgs[1].content)
             return await super().llm(ref, msgs)
     t = T(m, ONE); s = CrewSession(); s.send_to_agent("boss", "Keep it under 100 words")

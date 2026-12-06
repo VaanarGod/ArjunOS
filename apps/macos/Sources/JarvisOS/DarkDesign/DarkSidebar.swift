@@ -5,7 +5,7 @@ import JarvisCore
 /// Sidebar groups of the Dark design. Derived from `NavSection` so every section is reachable:
 /// anything not placed in Work or Know (or pinned) lands in More.
 enum DarkNav {
-    static let work: [NavSection] = [.crew, .agents]                // the Browser row and the Workspace tools follow these
+    static let work: [NavSection] = [.crew]                // the Browser row and the Workspace tools follow these
     static let know: [NavSection] = [.memory, .knowledge]
     static let pinned: [NavSection] = [.chat]                       // the Chats group
     static var more: [NavSection] {

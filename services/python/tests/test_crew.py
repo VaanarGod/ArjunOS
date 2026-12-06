@@ -177,7 +177,7 @@ class Team:
     def __init__(self, machine, plan=None, workers=None, answers=None, final="FINAL ANSWER", fix="Try smaller steps.", review=None):
         self.m, self.plan, self.workers, self.answers, self.final, self.fix, self.review = machine, plan, workers or {}, list(answers or []), final, fix, review
         self.worker_calls, self.boss_calls, self.seen_resident = [], [], []
-    async def llm(self, ref, msgs):
+    async def llm(self, ref, msgs, **kw):
         sys = msgs[0].content; self.boss_calls.append(sys[:30]); self.seen_resident.append(set(self.m.resident))
         if sys.startswith("You are the BOSS agent. Split"): return self.plan if isinstance(self.plan, str) else json.dumps(self.plan)
         if "answering a worker's question" in sys: return self.answers.pop(0) if self.answers else "Use 2023."
@@ -406,7 +406,7 @@ async def test_cancel_stops_everything_cleanly():
 
 async def test_no_secrets_leak_through_error_events():
     m = Machine(32, 28)
-    async def bad_llm(ref, msgs): raise RuntimeError("boom sk-abcdefghijklmnopqrstuvwxyz0123456789")
+    async def bad_llm(ref, msgs, **kw): raise RuntimeError("boom sk-abcdefghijklmnopqrstuvwxyz0123456789")
     t = Team(m, PLAN3); eng = CrewEngine(llm=bad_llm, agent_chat=t.agent_chat, models=rows(), runtime=m, sysmem=m.sysmem)
     ev = await run_crew(eng, "t", pdfs(1), CrewConfig(BOSS))
     assert "sk-abcdefghijklmnop" not in json.dumps(ev)

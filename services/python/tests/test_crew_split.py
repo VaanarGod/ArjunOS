@@ -159,7 +159,7 @@ async def test_a_short_file_is_not_cut_and_older_behaviour_is_unchanged():
 # ================================================================ API
 async def test_preview_reports_the_split_and_which_model_reads_what(tmp_path):
     e, m, _ = env_with_team(tmp_path, Machine(64, 60))
-    e.svc.crew_engine = (lambda: _async(CrewEngine(llm=Team(m).llm, agent_chat=Team(m).agent_chat, models=many_rows(), runtime=m, sysmem=m.sysmem)))
+    e.svc.crew_engine = (lambda *_a: _async(CrewEngine(llm=Team(m).llm, agent_chat=Team(m).agent_chat, models=many_rows(), runtime=m, sysmem=m.sysmem)))
     b = body(worker_models=[MINI, TINY, MID], inputs=[{"name": "big.pdf", "kind": "pdf", "text": "", "chars": 180000, "pages": 90}])
     async with e.client() as c:
         j = (await c.post("/v1/crew/preview", json=b)).json()

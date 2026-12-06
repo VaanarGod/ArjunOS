@@ -17,7 +17,7 @@ from ..mcp.manager import MCPManager, ConfigError, normalize_name
 from ..mcp.secrets import default_store as mcp_secrets_store
 from ..mcp.client import MCPError
 from ..chat.orchestrator import ChatServices, run_chat
-from ..chat.budget import effective_window, plan as plan_context
+from ..chat.budget import effective_window, fit_num_ctx, plan as plan_context
 from ..chat.youtube import TranscriptError, fetch_transcript
 from ..computer.agent import ComputerRunner, stream_options
 from ..computer.broker import ComputerBroker
@@ -61,6 +61,7 @@ from ..orchestration.resources import ModelRow, hardware_info, is_embedding, par
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 MAX_REQUEST_BYTES = 100 * 1024 * 1024
+CREW_CONTEXT = 16_384                  # context window for crew calls (see Services.crew_context_cap)
 
 
 class AttachmentIn(BaseModel):
@@ -211,6 +212,7 @@ class SettingsReq(BaseModel):
     voice_whisper_model: str | None = Field(default=None, pattern="^(base\\.en|small\\.en|medium\\.en|large-v3-turbo|large-v3)$")
     voice_speak_replies: bool | None = None
     context_max_tokens: int | None = Field(default=None, ge=2048, le=262_144)
+    chat_thinking: bool | None = None
     ocr_model: str | None = Field(default=None, max_length=300)
     ocr_max_pages: int | None = Field(default=None, ge=1, le=100)
     embedding_model: str | None = Field(default=None, max_length=300)
@@ -254,6 +256,8 @@ class CrewReq(BaseModel):
     max_workers: int = Field(default=4, ge=1, le=6)
     ui_browser: bool = False                                                  # the app can open pages in each agent's own browser panel
     review: bool = True                                                       # the boss reviews finished reports before the final answer
+    quick: bool = True                                                        # a short job: the boss may answer it alone instead of starting workers
+    context_tokens: int | None = Field(default=None, ge=2048, le=131_072)      # the window every crew call uses (default: CREW_CONTEXT, never above Settings)
 
 class CrewMessageReq(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
@@ -592,17 +596,26 @@ class Services:
     def model_runtime(self) -> ProviderRuntime:
         return ProviderRuntime(lambda: [(e.key, self.providers[e.key]) for e in self.scanner.endpoints() if e.usable and e.key in self.providers])
 
-    async def crew_engine(self) -> CrewEngine:
+    def crew_context_cap(self, asked: int | None = None) -> int:
+        """The context window every crew call uses. Small on purpose: a 131k window on a 16 GB Mac makes each model load slowly and
+        eat memory, and a crew splits work so no single call needs much. Never more than Settings allows."""
+        return max(2048, min(int(asked or CREW_CONTEXT), int(self.settings.value.context_max_tokens)))
+
+    async def crew_engine(self, context_tokens: int | None = None) -> CrewEngine:
         rows = await self.model_rows()
-        async def llm(ref: str, msgs: list) -> str:
-            key, _, model = ref.partition("|")
-            text, _last = await asyncio.wait_for(collect_stream(self.provider_for(key).chat_stream(model, msgs)), 900)
+        cap = self.crew_context_cap(context_tokens)
+        def window_for(ref: str, prov) -> tuple:
+            return effective_window(rows[ref].context_length if ref in rows else None, cap, engine_sets_window=isinstance(prov, OllamaProvider))
+        async def llm(ref: str, msgs: list, json: bool = False) -> str:
+            key, _, model = ref.partition("|"); prov = self.provider_for(key)
+            _w, num_ctx = window_for(ref, prov)
+            opts = {"think": False, **({"num_ctx": num_ctx} if num_ctx else {}), **({"format": "json"} if json else {})}     # same window as the workers: no model reload between steps
+            text, _last = await asyncio.wait_for(collect_stream(prov.chat_stream(model, msgs, **opts)), 900)
             return text
         async def agent_chat(ref: str, msgs: list, page: dict | None = None, agent: str | None = None, crew: str | None = None):
             key, _, model = ref.partition("|"); prov = self.provider_for(key)
-            window, num_ctx = effective_window(rows[ref].context_length if ref in rows else None, self.settings.value.context_max_tokens,
-                                               engine_sets_window=isinstance(prov, OllamaProvider))
-            extra = {"num_ctx": num_ctx} if num_ctx else {}
+            window, num_ctx = window_for(ref, prov)
+            extra = {"think": False, **({"num_ctx": num_ctx} if num_ctx else {})}      # no hidden reasoning: a small model would spend minutes on it per step
             def stream(m, messages, **kw): return prov.chat_stream(m, messages, **{**extra, **kw})
             chat = self.agent_chat_services(crew, agent)
             async for ev in run_chat(stream, model, list(msgs), chat, supports_vision=rows[ref].vision if ref in rows else None, page=page, context_window=window):
@@ -742,11 +755,18 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
         opts = {"temperature": r.temperature} if r.temperature is not None else {}
         ctx_len = await svc.model_context(prov, r.endpoint, r.model)
         window, num_ctx = effective_window(ctx_len, cfg_.context_max_tokens, engine_sets_window=isinstance(prov, OllamaProvider))
-        if num_ctx: opts["num_ctx"] = num_ctx                                  # Ollama otherwise runs the model with its own small default window
+        is_ollama = isinstance(prov, OllamaProvider)
+        if is_ollama and not cfg_.chat_thinking: opts["think"] = False         # hidden reasoning off unless asked for (Settings): 2-3x faster replies
+        sized = [0]                                                            # the window actually asked for; only ever grows within this reply
         supports_tools = None
         svc.mcp.trace.set_file(svc.state_dir / "mcp_trace.jsonl" if cfg_.mcp_trace_to_file else None)
         if cfg_.mcp_tool_mode == "auto" and svc.mcp.catalog.specs(): supports_tools = await svc.tool_support(prov, r.endpoint, r.model)
-        def stream(model, messages, **extra): return prov.chat_stream(model, messages, **{**opts, **extra})
+        def stream(model, messages, **extra):
+            o = {**opts, **extra}
+            if num_ctx and "num_ctx" not in extra:                             # Ollama: ask for a window that fits this prompt (8K, 16K, … up to the cap),
+                sized[0] = max(sized[0], fit_num_ctx(messages, num_ctx, extra.get("tools")))     # not the whole cap: less memory, faster load,
+                o["num_ctx"] = sized[0]                                        # and the same 8K the other jobs use, so the model isn't reloaded
+            return prov.chat_stream(model, messages, **o)
         def cstream(model, messages, **extra):                                 # computer use: keep the model loaded, answer in JSON, cap the length (fast decisions)
             o = stream_options(cfg_); o.update(extra)
             return prov.chat_stream(model, messages, **o)
@@ -1390,13 +1410,28 @@ def create_app(state_dir: str | Path, token: str, *, offline: bool = False, serv
         return [CrewInput(i.name, i.kind, i.text, list(i.images_b64), i.worker_model, i.note, hint_chars=i.chars, hint_pages=i.pages,
                           hint_images=bool(i.images_b64) and not i.text and i.kind == "pdf") for i in r.inputs]
 
+    def _crew_roles() -> list:
+        """The saved agents (Crew → Team) plus the built-in roles, for the boss to hand work to. Saved ones win on a name clash."""
+        from ..studio.specialists import TEMPLATES
+        try: saved = svc.studio.specialists.all()
+        except Exception: saved = []
+        out, seen = [], set()
+        for a in [*saved, *TEMPLATES.values()]:
+            name = str(a.get("name") or "").strip()
+            if not name or name.lower() in seen: continue
+            seen.add(name.lower())
+            out.append({"name": name, "description": str(a.get("description") or "")[:200], "instructions": str(a.get("system_prompt") or "")[:1500],
+                        "model": str(a.get("model") or "")})
+        return out[:12]
+
     def _crew_cfg(r: CrewReq) -> CrewConfig:
         return CrewConfig(boss=r.boss, worker_model=r.worker_model, worker_models=list(dict.fromkeys(r.worker_models)), preference=r.preference, max_workers=r.max_workers, review=r.review,
-                          attachment_chars=min(svc.settings.value.attachment_context_chars, 60_000))
+                          attachment_chars=min(svc.settings.value.attachment_context_chars, 60_000), roles=_crew_roles(), allow_direct=r.quick,
+                          context_tokens=svc.crew_context_cap(r.context_tokens))
 
     async def _crew_checked(r: CrewReq):
-        eng = await svc.crew_engine()
-        for ref in [r.boss, r.worker_model, *r.worker_models, *[i.worker_model for i in r.inputs]]:
+        eng = await svc.crew_engine(r.context_tokens)
+        for ref in [r.worker_model, *r.worker_models, *[i.worker_model for i in r.inputs]]:          # a missing boss is replaced by the strongest local model
             if ref and ref not in eng.models: raise HTTPException(422, f"{ref.partition('|')[2] or ref} isn't an installed local model")
         return eng
 

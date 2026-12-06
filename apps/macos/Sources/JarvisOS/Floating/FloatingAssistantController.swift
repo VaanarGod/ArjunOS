@@ -30,6 +30,9 @@ final class FloatingAssistantController {
     private(set) var petPulse = 0                 // bumped on every click so the pet can react
     private(set) var petDragging = false            // true while the pet is being dragged (a Codex pet runs in that direction)
     private(set) var petDragDirection = 1           // +1 right, -1 left
+    var petRoamState: CodexPetState?                // what the pet is doing while it roams on its own (PetRoaming.swift)
+    @ObservationIgnored var roamTask: Task<Void, Never>?
+    @ObservationIgnored var roamBusyUntil = Date.distantPast
     let pets = PetLibraryModel()                    // Codex pets found in ~/.codex/pets and this app's own pets folder
     var chatPinned = false                        // Pet Only: keep the chat open when you click elsewhere
     var focusRequest = 0                          // bumped whenever the chat should focus its text box
@@ -65,6 +68,7 @@ final class FloatingAssistantController {
         chatOpen = FloatingPolicy.chatOpenAtLaunch(mode: settings.displayMode, wasOpen: settings.chatWasOpen, hasSavedState: hadSavedState)
         watch()
         apply()
+        startRoaming()
     }
 
     private func watch() {
@@ -238,6 +242,7 @@ final class FloatingAssistantController {
         guard let p = petPanel else { return }
         let dx = origin.x - p.frame.origin.x
         if abs(dx) > 0.5 { petDragDirection = dx > 0 ? 1 : -1 }
+        if !petDragging { stopRoamStep() }
         petDragging = true
         p.setFrameOrigin(origin)
         if let off = attachedOffset, chatOpen, attached, let c = chatPanel {
@@ -256,9 +261,20 @@ final class FloatingAssistantController {
         let anchor = FloatingLayout.anchor(for: settled, visible: screen.visibleFrame, screenID: screenID(screen))
         mutate { $0.petAnchor = anchor }
         if chatOpen && attached { placeChat(keepOffset: true) }
+        roamBusyUntil = Date().addingTimeInterval(6)
     }
 
-    func petClicked() { petPulse += 1; toggleChat() }
+    /// Saves where the pet ended up after roaming, so it is there next launch.
+    func roamSettled() {
+        guard let p = petPanel else { return }
+        let screen = bestScreen(for: p.frame)
+        mutate { $0.petAnchor = FloatingLayout.anchor(for: p.frame, visible: screen.visibleFrame, screenID: screenID(screen)) }
+    }
+    var roamPanel: FloatingPetPanel? { petPanel }
+    var roamVisibleFrame: CGRect? { petPanel.map { bestScreen(for: $0.frame).visibleFrame } }
+    var roamModelIdle: Bool { model.map { $0.menuState == .idle || $0.menuState == .asleep } ?? false }
+
+    func petClicked() { stopRoamStep(); roamBusyUntil = Date().addingTimeInterval(6); petPulse += 1; toggleChat() }
 
     private func screensChanged() {
         syncPet(); syncIsland()

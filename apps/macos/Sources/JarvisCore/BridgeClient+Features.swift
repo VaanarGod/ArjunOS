@@ -109,6 +109,11 @@ extension BridgeClient {
     struct ContextMaxOnly: Decodable { var contextMaxTokens: Int }
     public func contextMaxTokens() async throws -> Int { (try await get("/v1/settings", as: ContextMaxOnly.self)).contextMaxTokens }
     public func setContextMaxTokens(_ n: Int) async throws { let _: ContextMaxOnly = try await send("PUT", "/v1/settings", body: ContextSettingsBody(contextMaxTokens: n)) }
+
+    // MARK: Thinking (reasoning models think before answering; off by default because it is 2-3x slower)
+    struct ThinkingOnly: Codable { var chatThinking: Bool? }
+    public func chatThinking() async throws -> Bool { (try await get("/v1/settings", as: ThinkingOnly.self)).chatThinking ?? false }
+    public func setChatThinking(_ on: Bool) async throws { let _: ThinkingOnly = try await send("PUT", "/v1/settings", body: ThinkingOnly(chatThinking: on)) }
 }
 
 extension BridgeClient {

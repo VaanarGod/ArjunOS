@@ -74,6 +74,7 @@ class BridgeSettings:
     knowledge_max_items_per_run: int = 400  # most items summarised in one run (the next run continues where it stopped)
     semantic_search: str = "off"            # off | auto: rank memories and notes by meaning too, with an embedding model already installed on this Mac
     embedding_model: str = ""               # "endpoint|model" to use; "" = pick the best installed embedding model automatically
+    chat_thinking: bool = False             # let reasoning models (qwen3.5…) think before answering; measured 2-3x slower on a 4B model, so off by default
     context_max_tokens: int = 8192          # most context window asked of a local model per chat (bigger = reads more, uses more memory); never more than the model has
     voice_stt: str = "auto"                 # auto | whisper | parakeet | apple: the speech-to-text engine for push-to-talk
     voice_whisper_model: str = "base.en"    # which Whisper size whisper.cpp uses (ids in downloads/catalog.py WHISPER_GGML)

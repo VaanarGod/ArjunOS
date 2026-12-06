@@ -1,7 +1,14 @@
 import Section from '../components/ui/Section'
-import Scene3D from '../components/three/Scene3D'
+import Scene3D from '../components/three/Scene3DLazy'
 import { documentationSections, REPO_URL, DOCS_URL } from '../data/content'
 import { ExternalLink } from 'lucide-react'
+
+// HashRouter owns the URL hash, so a plain `href="#section"` would be read as
+// a route and land on the catch-all page. Scroll to the section instead.
+function scrollToSection(href: string) {
+  const target = document.getElementById(href.replace('#', ''))
+  if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 
 const docsLinks = [
   { label: 'Implementation status', href: `${REPO_URL}/blob/main/docs/implementation-status.md` },
@@ -43,9 +50,13 @@ export default function Documentation() {
                 <ul className="space-y-1">
                   {documentationSections.map((section) => (
                     <li key={section.href}>
-                      <a href={section.href} className="block rounded-lg px-3 py-2 text-sm text-gray-400 transition-colors hover:bg-cyan/5 hover:text-cyan">
+                      <button
+                        type="button"
+                        onClick={() => scrollToSection(section.href)}
+                        className="block w-full rounded-lg px-3 py-2 text-left text-sm text-gray-400 transition-colors hover:bg-cyan/5 hover:text-cyan"
+                      >
                         {section.title}
-                      </a>
+                      </button>
                     </li>
                   ))}
                 </ul>

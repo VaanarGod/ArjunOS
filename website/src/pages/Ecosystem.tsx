@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import Section from '../components/ui/Section'
-import Scene3D from '../components/three/Scene3D'
+import Scene3D from '../components/three/Scene3DLazy'
 import { integrations } from '../data/content'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Cpu, Cloud, Plug, Mic, BookOpen, X, ExternalLink, Activity } from 'lucide-react'
+import { X, ArrowRight, Activity } from 'lucide-react'
 
 const statusColors = {
   'Implemented': 'text-cyan border-cyan/30 bg-cyan/10',
@@ -15,8 +16,19 @@ export default function Ecosystem() {
   const [selected, setSelected] = useState<typeof integrations[number] | null>(null)
   const [filter, setFilter] = useState('All')
 
-  const categories = ['All', 'Local Inference', 'Cloud AI', 'Tools', 'Speech', 'Automation']
+  // Derived from the data, so no category (Coding agents, Messaging, Remote
+  // access before) is missing from the filter row.
+  const categories = ['All', ...Array.from(new Set(integrations.map((i) => i.category)))]
   const filtered = filter === 'All' ? integrations : integrations.filter(i => i.category === filter)
+
+  useEffect(() => {
+    if (!selected) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelected(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selected])
 
   return (
     <>
@@ -99,9 +111,9 @@ export default function Ecosystem() {
               </p>
 
               <div className="flex gap-4 border-t border-white/10 pt-6">
-                <button className="flex items-center gap-2 text-xs font-medium text-cyan hover:text-ice transition-colors">
-                  View Docs <ExternalLink size={12} />
-                </button>
+                <Link to="/docs" onClick={() => setSelected(null)} className="flex items-center gap-2 text-xs font-medium text-cyan hover:text-ice transition-colors">
+                  View Docs <ArrowRight size={12} />
+                </Link>
               </div>
             </motion.div>
           </>

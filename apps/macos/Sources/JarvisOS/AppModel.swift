@@ -17,7 +17,7 @@ struct DraftAttachment: Identifiable, Equatable {
 }
 
 enum NavSection: String, CaseIterable, Identifiable {
-    case chat = "New chat", crew = "Crew", agents = "Agents"
+    case chat = "New chat", crew = "Crew"        // Agents became Crew → Team (round 32)
     // Workspace tools, each its own sidebar entry (the old single Workspace tab bar is gone)
     case research = "Research", mail = "Mail", calendar = "Calendar", notes = "Notes", documents = "Documents"
     case compare = "Compare", cookbook = "Cookbook", meetings = "Meetings"
@@ -30,7 +30,7 @@ enum NavSection: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .chat: "square.and.pencil"; case .crew: "person.3.sequence"; case .agents: "person.2.crop.square.stack"
+        case .chat: "square.and.pencil"; case .crew: "person.3.sequence"
         case .research: "doc.text.magnifyingglass"; case .mail: "envelope"; case .calendar: "calendar"; case .notes: "note.text"
         case .documents: "doc.richtext"; case .compare: "rectangle.split.2x1"; case .cookbook: "fork.knife"; case .meetings: "person.wave.2"
         case .models: "cpu"; case .tools: "puzzlepiece.extension"

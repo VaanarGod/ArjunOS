@@ -111,11 +111,12 @@ public struct CrewRequest: Encodable, Sendable {
     public var maxWorkers: Int
     public var uiBrowser: Bool
     public var review: Bool
-    public init(task: String, boss: String, workerModel: String? = nil, workerModels: [String] = [], inputs: [Input] = [], preference: String = "auto", maxWorkers: Int = 4, uiBrowser: Bool = true, review: Bool = true) {
+    public var quick: Bool                     // a short job: the boss may answer it alone instead of starting workers
+    public init(task: String, boss: String, workerModel: String? = nil, workerModels: [String] = [], inputs: [Input] = [], preference: String = "auto", maxWorkers: Int = 4, uiBrowser: Bool = true, review: Bool = true, quick: Bool = true) {
         self.task = task; self.boss = boss; self.workerModel = workerModel; self.workerModels = workerModels; self.inputs = inputs
-        self.preference = preference; self.maxWorkers = maxWorkers; self.uiBrowser = uiBrowser; self.review = review
+        self.preference = preference; self.maxWorkers = maxWorkers; self.uiBrowser = uiBrowser; self.review = review; self.quick = quick
     }
-    enum CodingKeys: String, CodingKey { case task, boss, workerModel = "worker_model", workerModels = "worker_models", inputs, preference, maxWorkers = "max_workers", uiBrowser = "ui_browser", review }
+    enum CodingKeys: String, CodingKey { case task, boss, workerModel = "worker_model", workerModels = "worker_models", inputs, preference, maxWorkers = "max_workers", uiBrowser = "ui_browser", review, quick }
 }
 
 // MARK: - Streamed events
@@ -125,6 +126,8 @@ public struct CrewEvent: Codable, Sendable, Equatable {
     public struct Start: Codable, Sendable, Equatable { public var id: String; public var plan: CrewPlanInfo; public var boss: String }
     public struct Subtask: Codable, Sendable, Equatable, Identifiable {
         public var id: String; public var title: String; public var inputs: [String]; public var model: String; public var instructions: String; public var size: String?
+        public var role: String?            // a saved agent's name (Crew → Team), when the boss gave this worker that role
+        public var after: [String]?         // workers whose results this one waits for
     }
     public struct Progress: Codable, Sendable, Equatable { public var id: String; public var done: Int; public var total: Int }
     public struct Spawned: Codable, Sendable, Equatable {

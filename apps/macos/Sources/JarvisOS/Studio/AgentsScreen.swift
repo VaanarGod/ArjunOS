@@ -1,36 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
-// Specialist agents, Outputs gallery, "Built for you", Marketplace (ideas from Dodaios), Search past chats and Import (from Hermes Agent).
+// Crew → Team: saved agents (ideas from Dodaios specialists), Outputs gallery, "Built for you", Search past chats and Import (from Hermes Agent).
+// Round 32 (2026-12-04): the separate Agents page is gone; this view opens as a sheet from the Crew page. Saved agents are roles the
+// crew's boss can hand work to (their instructions and model go to that worker). The Marketplace lives in Connectors.
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 import JarvisCore
 
-enum AgentsTab: String, CaseIterable, Identifiable {
-    case specialists = "Agents", outputs = "Outputs", built = "Built for you", market = "Marketplace", search = "Search chats", importing = "Import"
+enum CrewTeamTab: String, CaseIterable, Identifiable {
+    case specialists = "Agents", outputs = "Outputs", built = "Built for you", search = "Search chats", importing = "Import"
     var id: String { rawValue }
     var symbol: String {
-        switch self { case .specialists: "person.2.crop.square.stack"; case .outputs: "tray.full"; case .built: "wand.and.stars"; case .market: "bag"
+        switch self { case .specialists: "person.2.crop.square.stack"; case .outputs: "tray.full"; case .built: "wand.and.stars"
         case .search: "magnifyingglass"; case .importing: "square.and.arrow.down.on.square" }
     }
 }
 
-struct AgentsScreen: View {
-    @SceneStorage("agentsTab") private var tab: AgentsTab = .specialists
+/// Crew → Team. Shown in a sheet from the Crew page header.
+struct CrewTeamView: View {
+    @SceneStorage("crewTeamTab") private var tab: CrewTeamTab = .specialists
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Agents").font(.largeTitle.bold())
+                Picker("", selection: $tab) { ForEach(CrewTeamTab.allCases) { t in Label(t.rawValue, systemImage: t.symbol).tag(t) } }
+                    .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 720)
                 Spacer()
-                Picker("", selection: $tab) { ForEach(AgentsTab.allCases) { t in Label(t.rawValue, systemImage: t.symbol).tag(t) } }
-                    .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 820)
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 16)
             Group {
                 switch tab {
                 case .specialists: SpecialistsTab()
                 case .outputs: OutputsTab()
                 case .built: BuiltForYouTab()
-                case .market: MarketplaceTab()
                 case .search: HistorySearchTab()
                 case .importing: ImportTab()
                 }
@@ -69,10 +70,10 @@ private struct SpecialistsTab: View {
             }
             .frame(minWidth: 220, maxWidth: 300)
             if let id = selected, let a = list?.agents.first(where: { $0.id == id }) {
-                SpecialistChat(agent: a, onEdit: { editing = a }, onDeleted: { selected = nil; Task { await refresh() } })
+                SpecialistDetail(agent: a, onEdit: { editing = a }, onDeleted: { selected = nil; Task { await refresh() } })
             } else {
                 ContentUnavailableView("Pick or create an agent", systemImage: "person.crop.circle.badge.plus",
-                                       description: Text("A specialist keeps its own chat, instructions, routines and saved outputs."))
+                                       description: Text("Saved agents join your crew: the boss gives each piece of work to the agent whose role fits, with that agent's own instructions and model. They can also run routines."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -93,80 +94,41 @@ private struct SpecialistsTab: View {
     }
 }
 
-private struct SpecialistChat: View {
+/// One saved agent: what it is for, its model and instructions, and its routines. The boss of a crew picks it by role.
+private struct SpecialistDetail: View {
     @Environment(AppModel.self) private var model
     let agent: Specialist
     let onEdit: () -> Void
     let onDeleted: () -> Void
-    @State private var messages: [StoredMessage] = []
-    @State private var outputs: [OutputRow] = []
-    @State private var draft = ""
-    @State private var streaming = ""
-    @State private var busy = false
-    @State private var note: String?
     @State private var showRoutine = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Image(systemName: agent.icon).font(.title2)
-                VStack(alignment: .leading) { Text(agent.name).font(.title3.bold()); Text(agent.model.isEmpty ? "Automatic model" : ModelRefs.label(agent.model)).font(.caption).foregroundStyle(.secondary) }
+                VStack(alignment: .leading) {
+                    Text(agent.name).font(.title3.bold())
+                    Text(agent.model.isEmpty ? "Automatic model (the crew picks one that fits your Mac)" : ModelRefs.label(agent.model)).font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button { showRoutine = true } label: { Label("Routine", systemImage: "clock.arrow.circlepath") }.buttonStyle(GlassButtonStyle())
                 Button("Edit", action: onEdit).buttonStyle(GlassButtonStyle())
                 Menu {
-                    Button("Clear chat") { Task { try? await model.bridge?.clearSpecialistChat(agent.id); await load() } }
                     Button("Delete agent", role: .destructive) { Task { try? await model.bridge?.deleteSpecialist(agent.id); onDeleted() } }
                 } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
             }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        ForEach(Array(messages.enumerated()), id: \.offset) { i, m in bubble(m.role, m.content, saveable: m.role == "assistant").id(i) }
-                        if busy { bubble("assistant", streaming.isEmpty ? "…" : streaming, saveable: false).id(-1) }
-                    }.padding(12)
-                }
-                .onChange(of: messages.count) { _, n in proxy.scrollTo(n - 1, anchor: .bottom) }
+            if !agent.description.isEmpty { Text(agent.description).foregroundStyle(.secondary) }
+            Text("Instructions").font(.headline)
+            ScrollView {
+                Text(agent.systemPrompt.isEmpty ? "No instructions yet. Edit to describe how this agent should work." : agent.systemPrompt)
+                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(10)
             }
-            .liquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            if !outputs.isEmpty { Text("\(outputs.count) saved output(s) — see Outputs").font(.caption).foregroundStyle(.secondary) }
-            if let note { Text(note).font(.caption).foregroundStyle(.orange) }
-            HStack {
-                TextField("Message \(agent.name)…", text: $draft, axis: .vertical).lineLimit(1...5).glassField().onSubmit(send)
-                Button("Send", action: send).buttonStyle(GlassButtonStyle()).disabled(busy || draft.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
+            .liquidGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Label("In a crew run the boss gives this agent the work that fits its role, and it follows these instructions.", systemImage: "person.3.sequence")
+                .font(.caption).foregroundStyle(.secondary)
         }
-        .task(id: agent.id) { await load() }
+        .padding(12)
         .sheet(isPresented: $showRoutine) { AgentRoutineSheet(agent: agent) }
-    }
-
-    private func bubble(_ role: String, _ text: String, saveable: Bool) -> some View {
-        VStack(alignment: role == "user" ? .trailing : .leading, spacing: 4) {
-            Text(LocalizedStringKey(text)).textSelection(.enabled).padding(10)
-                .background(role == "user" ? Theme.accent.opacity(0.25) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-            if saveable {
-                Button("Save as output") { Task { _ = try? await model.bridge?.saveSpecialistOutput(agent.id, title: String(text.prefix(60)), text: text); await load() } }
-                    .buttonStyle(.link).font(.caption)
-            }
-        }.frame(maxWidth: .infinity, alignment: role == "user" ? .trailing : .leading)
-    }
-    private func load() async {
-        if let d = try? await model.bridge?.specialist(agent.id) { messages = d.chat.messages; outputs = d.outputs }
-    }
-    private func send() {
-        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty, !busy, let c = model.bridge else { return }
-        draft = ""; busy = true; streaming = ""; note = nil
-        messages.append(StoredMessage(id: nil, role: "user", content: t, model: nil))
-        Task {
-            do {
-                for try await ev in try await c.specialistChat(agent.id, text: t) {
-                    if let d = ev.delta { streaming += d }
-                    if ev.approval != nil { note = "Waiting for your approval (Tasks screen)." }
-                    if let e = ev.error { note = e["message"]?.description ?? "The model failed." }
-                }
-            } catch { note = error.localizedDescription }
-            busy = false; await load()
-        }
     }
 }
 

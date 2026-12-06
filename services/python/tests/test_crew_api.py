@@ -8,7 +8,7 @@ from mockservers import free_port
 
 def env_with_team(tmp_path, machine=None, **team_kw):
     e = Env(tmp_path, free_port()); m = machine or Machine(32, 28); t = Team(m, PLAN3, **team_kw)
-    async def factory(): return CrewEngine(llm=t.llm, agent_chat=t.agent_chat, models=rows(), runtime=m, sysmem=m.sysmem)
+    async def factory(*_a): return CrewEngine(llm=t.llm, agent_chat=t.agent_chat, models=rows(), runtime=m, sysmem=m.sysmem)
     e.svc.crew_engine = factory
     return e, m, t
 
@@ -42,7 +42,8 @@ async def test_preview_shows_mode_and_chosen_small_workers_without_loading_anyth
 async def test_unknown_models_are_rejected(tmp_path):
     e, _, _ = env_with_team(tmp_path)
     async with e.client() as c:
-        assert (await c.post("/v1/crew/run", json=body(boss="ol|nope:1b"))).status_code == 422
+        r = await c.post("/v1/crew/run", json=body(boss="ol|nope:1b"))      # a missing boss is replaced, not refused
+        assert r.status_code == 200 and "leads the crew instead" in r.text
         assert (await c.post("/v1/crew/preview", json=body(worker_model="ol|nope:1b"))).status_code == 422
         assert (await c.post("/v1/crew/run", json=body(preference="yolo"))).status_code == 422
 

@@ -1,5 +1,5 @@
 import Section from '../components/ui/Section'
-import Scene3D from '../components/three/Scene3D'
+import Scene3D from '../components/three/Scene3DLazy'
 import { Link } from 'react-router-dom'
 import { GitBranch, CheckCircle2, Clock } from 'lucide-react'
 import { APP_VERSION, REPO_URL, RELEASES_URL } from '../data/content'
@@ -48,7 +48,7 @@ const released = [
   'Editable system prompt, project context files (AGENTS.md, CLAUDE.md) and a learned, correctable profile',
   'Search across every chat, and ShareGPT export for your own fine-tuning',
   'Pictures and scans go to models that can see; others get the text read on your Mac',
-  'WhatsApp gateway (off by default) and a native iPhone companion app over Wi-Fi or Tailscale',
+  'WhatsApp gateway (off by default) and a native iPhone companion app over Wi-Fi, with remote access in development',
   'Use your Claude / ChatGPT subscription through the Claude Code or Codex app',
   'Terminal backends: Docker and SSH; sandboxed multi-tool scripts',
 ]
@@ -56,6 +56,7 @@ const released = [
 const next = [
   'Notarized builds (today the app is signed for your own Mac, not notarized)',
   'iPhone app in the App Store (today: install it yourself from Xcode, free Apple ID)',
+  'Remote access from the iPhone app away from your home network (in development; works on local Wi-Fi today)',
   'Real-model quality measurements for the new agent features',
 ]
 

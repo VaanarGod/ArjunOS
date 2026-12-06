@@ -89,7 +89,6 @@ struct SectionContent: View {
         switch section {
         case .chat: EmptyView()                                   // each design draws its own chat
         case .crew: CrewView()
-        case .agents: AgentsScreen()
         case .research: WorkspaceToolScreen(section) { ResearchTab() }
         case .mail: WorkspaceToolScreen(section) { MailTab() }
         case .calendar: WorkspaceToolScreen(section, showsTitle: false) { CalendarTab() }      // the month title is the header

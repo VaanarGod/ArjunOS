@@ -9,7 +9,7 @@ struct Sidebar: View {
     @Namespace private var pill
 
     /// Sections behind "More" (everything that is not pinned at the top or a Workspace tool).
-    static let pinned: [NavSection] = [.chat, .crew, .agents, .memory, .knowledge]
+    static let pinned: [NavSection] = [.chat, .crew, .memory, .knowledge]
     static var more: [NavSection] { NavSection.allCases.filter { !pinned.contains($0) && !NavSection.workTools.contains($0) } }
 
     var body: some View {
@@ -18,7 +18,6 @@ struct Sidebar: View {
             NavRow(ns: pill, symbol: NavSection.chat.symbol, title: "New chat", selected: model.selection == .chat && model.currentIsEmpty) { model.newConversation() }
             NavRow(ns: pill, symbol: "globe", title: "Browser", selected: false, badge: model.browser.isOpen ? "open" : nil) { model.browser.toggle() }
             row(.crew)
-            row(.agents)
             // A plain button instead of DisclosureGroup: on macOS the group draws its own triangle,
             // which doubled up with our chevron.
             SidebarFold(title: "Work", open: $showWork,

@@ -1,4 +1,5 @@
 import Section from '../components/ui/Section'
+import Scene3D from '../components/three/Scene3DLazy'
 import { Link } from 'react-router-dom'
 import MagneticButton from '../components/ui/MagneticButton'
 import { Download, Github, Apple, Terminal, AlertTriangle, CheckCircle2, ExternalLink, ChevronDown } from 'lucide-react'
@@ -7,6 +8,10 @@ import { APP_VERSION, MIN_MACOS, LICENSE, RELEASES_URL, DOWNLOAD_URL } from '../
 export default function DownloadPage() {
   return (
     <>
+      {/* Matches the wording of the page: two rings spinning up like a launch. */}
+      <div className="fixed inset-0 z-0"><Scene3D variant="launch" /></div>
+      <div className="pointer-events-none fixed inset-0 radial-fade z-0" />
+      <div className="relative z-10">
       <Section className="min-h-[80vh] flex flex-col justify-center">
         <div className="mx-auto max-w-3xl text-center">
           
@@ -115,6 +120,7 @@ scripts/package.sh`}
           </div>
         </details>
       </Section>
+      </div>
     </>
   )
 }

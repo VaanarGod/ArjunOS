@@ -5,7 +5,7 @@ import Section from '../components/ui/Section'
 import GlassCard from '../components/ui/GlassCard'
 import MagneticButton from '../components/ui/MagneticButton'
 import Screenshot from '../components/ui/Screenshot'
-import Scene3D from '../components/three/Scene3D'
+import Scene3D from '../components/three/Scene3DLazy'
 import ProjectIntel from '../components/ProjectIntel'
 import { features, techStack, APP_VERSION, APP_STATUS, REPO_URL, DOWNLOAD_URL, screenshots } from '../data/content'
 

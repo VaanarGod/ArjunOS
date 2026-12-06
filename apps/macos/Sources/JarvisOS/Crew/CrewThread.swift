@@ -9,6 +9,7 @@ struct CrewThreadScreen: View {
     @Environment(AppModel.self) private var model
     @State private var historyOpen = false
     @State private var workspaceOpen = false
+    @State private var teamOpen = false
 
     var body: some View {
         let crew = model.crew
@@ -50,6 +51,7 @@ struct CrewThreadScreen: View {
             }
         }
         .sheet(isPresented: $workspaceOpen) { CrewWorkspaceSheet() }
+        .sheet(isPresented: $teamOpen) { CrewTeamSheet() }
     }
 
     private var header: some View {
@@ -64,6 +66,8 @@ struct CrewThreadScreen: View {
                 Button { workspaceOpen = true } label: { Label("Graph & panels", systemImage: "point.3.connected.trianglepath.dotted") }
                     .buttonStyle(GlassButtonStyle()).help("The team graph and each agent's chat, browser and terminal")
             }
+            Button { teamOpen = true } label: { Label("Team", systemImage: "person.2.crop.square.stack") }
+                .buttonStyle(GlassButtonStyle()).help("Your saved agents (roles the boss can give work to), outputs, routines, past-chat search and import")
             Button { crew.startNew() } label: { Label("New run", systemImage: "square.and.pencil") }
                 .buttonStyle(GlassButtonStyle()).help("Start a fresh crew run")
         }
@@ -417,7 +421,7 @@ private struct CrewWorkspaceSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Team").font(.headline)
+                Text("Graph & panels").font(.headline)
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }

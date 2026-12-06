@@ -1,5 +1,5 @@
 import Section from '../components/ui/Section'
-import Scene3D from '../components/three/Scene3D'
+import Scene3D from '../components/three/Scene3DLazy'
 import Screenshot from '../components/ui/Screenshot'
 import { screenshots } from '../data/content'
 import { Monitor, ArrowRight, Layers, Shield, HardDrive } from 'lucide-react'

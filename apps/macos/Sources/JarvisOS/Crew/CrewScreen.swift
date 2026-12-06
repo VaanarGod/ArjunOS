@@ -230,6 +230,9 @@ struct CrewSettingsPanel: View {
                     DropdownPicker(options: CrewPreference.allCases.map { SettingOption(value: $0, title: $0.title, subtitle: $0.summary) },
                                    selection: $crew.preference, minWidth: 200, menuWidth: 340)
                         .disabled(crew.isRunning)
+                    Toggle("Quick answers", isOn: $crew.quick).disabled(crew.isRunning)
+                    Text("A short job with no big files is answered by the boss alone, without starting workers. Much faster on a small Mac.")
+                        .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Toggle("The boss reviews the reports", isOn: $crew.review).disabled(crew.isRunning)
                     Text("Before writing the final answer the boss checks each report against its job, sends weak ones back once, and can add workers for anything missing.")
                         .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

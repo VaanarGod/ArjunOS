@@ -119,6 +119,7 @@ final class CrewModel {
     var preference: CrewPreference = .auto
     var maxWorkers = 4
     var review = true                        // the boss reviews finished reports before writing the final answer
+    var quick = true                         // a short job without big files: the boss answers it alone (much faster on a small Mac)
     var files: [InputFile] = []
     // machine
     var resources: SystemResources?
@@ -287,7 +288,7 @@ final class CrewModel {
         let inputs = files.filter { $0.state == .ready }.map {
             CrewRequest.Input(name: $0.name, kind: $0.kind, text: $0.text, imagesB64: $0.images, workerModel: $0.workerModel, note: $0.note)
         }
-        let req = CrewRequest(task: task, boss: boss, workerModels: workerRefs, inputs: inputs, preference: preference.rawValue, maxWorkers: maxWorkers, review: review)
+        let req = CrewRequest(task: task, boss: boss, workerModels: workerRefs, inputs: inputs, preference: preference.rawValue, maxWorkers: maxWorkers, review: review, quick: quick)
         let bossAgent = CrewAgent(id: "boss", title: "Boss", model: boss, isBoss: true, browser: nil)
         agents = [bossAgent]
         viewing = nil
@@ -490,13 +491,15 @@ final class CrewModel {
         for s in p.subtasks {
             let b = BrowserModel(isolated: true)
             b.isFeatureEnabled = { [weak self] in self?.app?.settings?.browserEnabled ?? true }
-            let a = CrewAgent(id: s.id, title: s.title, model: s.model, isBoss: false, browser: b)
+            let a = CrewAgent(id: s.id, title: s.role.map { "\($0) · \(s.title)" } ?? s.title, model: s.model, isBoss: false, browser: b)
             a.inputs = s.inputs; a.instructions = s.instructions; a.state = "queued"; a.size = s.size ?? "small"
+            if let after = s.after, !after.isEmpty { a.detail = "waits for " + after.joined(separator: ", ") }
             b.onPageFinished = { [weak self, weak a] _ in if let self, let a { self.pushPage(a) } }
             list.append(a)
         }
         withAnimation(Theme.smooth) { agents = list }
         edges = p.subtasks.map { GraphEdge(id: "delegate-boss>\($0.id)", from: "boss", to: $0.id, kind: .delegate, lastPulse: Date()) }
+        for s in p.subtasks { for d in s.after ?? [] { edges.append(GraphEdge(id: "after-\(d)>\(s.id)", from: d, to: s.id, kind: .peer, lastPulse: Date())) } }
         if let m = memory { markAwake(m) }
         panels = []
         openPanel("boss", .chat)

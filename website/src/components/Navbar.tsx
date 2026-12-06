@@ -92,7 +92,12 @@ export default function Navbar({ onSearchClick }: { onSearchClick: () => void })
             <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform duration-700 group-hover:translate-x-full" />
           </a>
           
-          <button onClick={() => setOpen(!open)} className="rounded-lg border border-white/10 p-2 text-gray-300 lg:hidden">
+          <button
+            onClick={() => setOpen(!open)}
+            className="rounded-lg border border-white/10 p-2 text-gray-300 lg:hidden"
+            aria-label={open ? 'Close menu' : 'Open menu'}
+            aria-expanded={open}
+          >
             {open ? <X size={18} /> : <Menu size={18} />}
           </button>
         </div>

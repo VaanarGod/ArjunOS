@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import Section from '../components/ui/Section'
-import Scene3D from '../components/three/Scene3D'
+import Scene3D from '../components/three/Scene3DLazy'
 import { DOWNLOAD_URL, MIN_MACOS, setupSteps } from '../data/content'
 import { Download, RotateCcw } from 'lucide-react'
 

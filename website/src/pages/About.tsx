@@ -1,5 +1,5 @@
 import Section from '../components/ui/Section'
-import Scene3D from '../components/three/Scene3D'
+import Scene3D from '../components/three/Scene3DLazy'
 import { Shield, Cpu, Layers, Github, Lock, Boxes, Code2, FileCode2 } from 'lucide-react'
 import { REPO_URL, LICENSE, LICENSE_URL, DOCS_URL } from '../data/content'
 

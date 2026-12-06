@@ -1,6 +1,6 @@
-import { useRef, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Icosahedron, Torus, Points, PointMaterial, Stars, Line, Html } from '@react-three/drei'
+import { Icosahedron, Torus, Points, PointMaterial, Stars, Line, Html, Sparkles } from '@react-three/drei'
 import * as THREE from 'three'
 
 // --- SHARED INTERACTION WRAPPER ---
@@ -54,8 +54,15 @@ function CoreScene() {
   useFrame((state) => {
     const t = state.clock.getElapsedTime()
     if (mesh.current) { mesh.current.rotation.y = t * 0.1; mesh.current.rotation.x = Math.sin(t * 0.2) * 0.1 }
-    if (ring1.current) ring1.current.rotation.z = t * 0.15
-    if (ring2.current) ring2.current.rotation.x = t * 0.1
+    if (ring1.current) {
+      ring1.current.rotation.z = t * 0.15
+      // Slow breathing pulse, so the core reads as alive without extra geometry.
+      ring1.current.scale.setScalar(1 + Math.sin(t * 0.8) * 0.018)
+    }
+    if (ring2.current) {
+      ring2.current.rotation.x = t * 0.1
+      ring2.current.scale.setScalar(1 + Math.cos(t * 0.6) * 0.03)
+    }
   })
 
   const panels = [
@@ -79,6 +86,7 @@ function CoreScene() {
       <Torus ref={ring2} args={[4.2, 0.01, 16, 100]} rotation={[Math.PI / 1.8, 0.4, 0]}>
         <meshBasicMaterial color="#8b5cf6" transparent opacity={0.3} />
       </Torus>
+      <Sparkles count={60} scale={9} size={2.2} speed={0.4} color="#22d3ee" opacity={0.5} />
       {panels.map((p, i) => (
         <Html key={i} position={p.pos as [number, number, number]} center>
           <div className="holo-panel">{p.text}</div>
@@ -239,15 +247,54 @@ function GalaxyScene() {
   )
 }
 
-export default function Scene3D({ variant = 'core' }: { variant?: 'core' | 'neural' | 'blueprint' | 'launch' | 'knowledge' | 'timeline' | 'galaxy' }) {
+export type SceneVariant =
+  | 'core'
+  | 'neural'
+  | 'blueprint'
+  | 'launch'
+  | 'knowledge'
+  | 'timeline'
+  | 'galaxy'
+
+export type Scene3DProps = { variant?: SceneVariant }
+
+export default function Scene3D({ variant = 'core' }: Scene3DProps) {
+  const [paused, setPaused] = useState(false)
+  const [reducedMotion, setReducedMotion] = useState(false)
+
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => setReducedMotion(query.matches)
+    sync()
+    query.addEventListener('change', sync)
+    return () => query.removeEventListener('change', sync)
+  }, [])
+
+  useEffect(() => {
+    const onVisibility = () => setPaused(document.hidden)
+    onVisibility()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
+  // Stop drawing in a background tab, and hold a single still frame when the
+  // visitor asked for reduced motion. Same scene, far less CPU/GPU time.
+  const frameloop: 'always' | 'demand' | 'never' = reducedMotion ? 'demand' : paused ? 'never' : 'always'
+
   return (
     <div className="h-full w-full pointer-events-none">
-      <Canvas camera={{ position: [0, 0, 10], fov: 45 }} dpr={[1, 1.5]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}>
+      <Canvas
+        frameloop={frameloop}
+        performance={{ min: 0.5 }}
+        camera={{ position: [0, 0, 10], fov: 45 }}
+        dpr={[1, 1.5]}
+        gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+      >
         <fog attach="fog" args={['#000000', 8, 25]} />
         <ambientLight intensity={1.5} color="#ffffff" />
         
         
-        <Stars radius={60} depth={50} count={3000} factor={5} saturation={0} fade speed={1} />
+        <Stars radius={60} depth={50} count={900} factor={5} saturation={0} fade speed={1} />
         
         <SceneWrapper>
           {variant === 'core' && <CoreScene />}
@@ -257,7 +304,7 @@ export default function Scene3D({ variant = 'core' }: { variant?: 'core' | 'neur
           {variant === 'knowledge' && <KnowledgeScene />}
           {variant === 'timeline' && <TimelineScene />}
           {variant === 'galaxy' && <GalaxyScene />}
-          <AmbientParticles count={1500} />
+          <AmbientParticles count={600} />
         </SceneWrapper>
       </Canvas>
     </div>

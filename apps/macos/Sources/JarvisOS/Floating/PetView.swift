@@ -70,6 +70,7 @@ extension FloatingAssistantController {
         }
         add(chatOpen ? "Close Chat" : "Open Chat") { [weak self] in self?.toggleChat() }
         add("Hide Pet") { [weak self] in self?.setPetHidden(true) }
+        add("Lock in Place", checked: roamLocked) { [weak self] in self?.setRoamLocked(!(self?.roamLocked ?? false)) }
         menu.addItem(.separator())
         let modes = NSMenuItem(title: "Display Mode", action: nil, keyEquivalent: ""); let sub = NSMenu()
         for m in FloatingDisplayMode.allCases {
@@ -154,7 +155,9 @@ struct PetView: View {
     /// Which Codex animation fits what is happening: running while it thinks, waiting for your approval, failed on an error,
     /// a jump to celebrate, "ready for review" while an answer is unread, a wave on hover, and running in the direction you drag it.
     private var spriteState: CodexPetState {
-        if controller.petDragging { return controller.petDragDirection >= 0 ? .runningRight : .runningLeft }
+        // The sheets' \"running-right\" row shows the pet heading left on screen, so the rows are swapped here.
+        if controller.petDragging { return controller.petDragDirection >= 0 ? .runningLeft : .runningRight }
+        if let roam = controller.petRoamState, mood == .idle { return roam }
         switch mood {
         case .thinking: return .running
         case .needsApproval: return .waiting

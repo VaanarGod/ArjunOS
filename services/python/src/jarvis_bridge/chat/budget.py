@@ -38,6 +38,31 @@ class Budget:
                 "history_limit": self.history_limit}
 
 
+IMAGE_TOKENS = 1500              # a picture, as a vision model counts it (generous)
+MIN_NUM_CTX = 8192               # the smallest window asked for; the same size the knowledge and computer jobs use
+
+
+def fit_num_ctx(messages, cap: int, tools=None, floor: int = MIN_NUM_CTX) -> int:
+    """The Ollama window for this prompt: the smallest of 8K, 16K, 32K … that holds it plus the answer, never more than `cap`.
+    Asking for the whole cap on every turn costs memory and load time (gemma3:4b at 131K: +1 GB and +1.9 s per load), and a
+    window that differs from the other jobs' makes Ollama reload the model. Sizes double, so a growing chat changes size rarely."""
+    chars, images = 0, 0
+    for m in messages:
+        chars += len(getattr(m, "content", "") or "")
+        images += len(getattr(m, "images_b64", ()) or ())
+        for a in getattr(m, "attachments", ()) or ():
+            if isinstance(a, dict):
+                chars += len(str(a.get("text") or ""))
+                images += 1 if a.get("image_b64") else 0
+                images += len(a.get("page_images") or ())
+        for c in getattr(m, "tool_calls", ()) or (): chars += len(str(c))
+    if tools: chars += len(str(tools))
+    need = int(chars / CHARS_PER_TOKEN) + images * IMAGE_TOKENS + REPLY_TOKENS + OVERHEAD_TOKENS
+    n = min(int(floor), int(cap))
+    while n < need and n < cap: n *= 2
+    return min(n, int(cap))
+
+
 def effective_window(context_length: int | None, cap: int, *, engine_sets_window: bool) -> tuple[int | None, int | None]:
     """(window used for planning, num_ctx to send). Unknown length: (None, None) for servers that size the window themselves;
     for Ollama an unknown length still gets the cap as num_ctx (better than its small default)."""

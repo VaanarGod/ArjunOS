@@ -12,6 +12,7 @@ struct GeneralSettingsPage: View {
             SettingsGroup("Assistant", footer: "The assistant uses this name everywhere in the app and calls itself by it in chat. The app in Applications, its icon and its macOS menu keep the name ArjunOS. Leave it empty to use ArjunOS.") {
                 SettingRow("Display name") { TextField("ArjunOS", text: $draft).glassField().frame(width: 240) }
             }
+            ThinkingSettingGroup()
         }
         .onAppear { draft = model.assistantName }
         .onChange(of: draft) { _, new in

@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import Section from '../components/ui/Section'
-import Scene3D from '../components/three/Scene3D'
+import Scene3D from '../components/three/Scene3DLazy'
 import { APP_VERSION, DOWNLOAD_URL, whatsNew } from '../data/content'
 import { Wand2, MessageSquare, History, Mic, Shield, Sparkles, ArrowRight, Download } from 'lucide-react'
 

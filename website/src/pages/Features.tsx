@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import Section from '../components/ui/Section'
-import Scene3D from '../components/three/Scene3D'
+import Scene3D from '../components/three/Scene3DLazy'
 import { features } from '../data/content'
 import {
   MessageSquare, Users, Globe, Search, Database, UserRound,

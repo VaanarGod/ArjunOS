@@ -19,7 +19,7 @@ body {
 }
 
 @media (pointer: fine) {
-  body, a, button, [role='button'] { cursor: none; }
+  body, a, button, [role='button'], input, textarea, select { cursor: none; }
 }
 
 ::selection {
