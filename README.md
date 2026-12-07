@@ -1,7 +1,7 @@
 <div align="center">
 
-# ArjunOS
-![Website](https://vaanargod.github.io/ArjunOS/)
+# [ArjunOS](https://vaanargod.github.io/ArjunOS/)
+
 **A local-first personal AI assistant for macOS.**
 Native SwiftUI app · tested Python bridge · your models, your Mac, your data.
 
